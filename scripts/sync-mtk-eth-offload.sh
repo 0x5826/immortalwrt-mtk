@@ -59,6 +59,7 @@ is_allowed_patch() {
 		613-netfilter-optional-tcp-window-check.patch) return 0 ;;
 		999-backport-*.patch) return 0 ;;
 		999-net-01-*.patch|999-net-02-*.patch) return 0 ;;
+		999-dts-mt7988a-rfb-05-arm64-dts-mediatek-move-phys-to-sgmiipcs-and-usxgmiisy.patch) return 0 ;;
 		999-dts-mt7988a-rfb-09-arm64-dts-mediatek-add-PDMA-interrupts-for-RSS-and-HWLRO.patch) return 0 ;;
 		999-eth-*.patch) return 0 ;;
 		999-pcs-*.patch) return 0 ;;
@@ -159,9 +160,11 @@ while IFS= read -r -d '' src_file; do
 	prepare_src_patch "${src_file}" "${name}" "${STAGE_PATCH_FILE}"
 	if [[ ! -f "${dst_file}" ]]; then
 		cp "${STAGE_PATCH_FILE}" "${dst_file}"
+		chmod 0644 "${dst_file}"
 		added=$((added + 1))
 	elif ! cmp -s "${STAGE_PATCH_FILE}" "${dst_file}"; then
 		cp "${STAGE_PATCH_FILE}" "${dst_file}"
+		chmod 0644 "${dst_file}"
 		updated=$((updated + 1))
 	else
 		unchanged=$((unchanged + 1))
@@ -204,6 +207,37 @@ for app in "${SRC_APPS[@]}"; do
 	rm -rf "${dst_app}"
 	cp -R "${src_app}" "${dst_app}"
 done
+
+# Normalize smp-dispatch.sh for open-source mac80211 and wired-only builds:
+# use smp-mt76.sh (supports BPi-R4/MT7988 PDMA 4-queue IRQ affinity even when
+# num_of_wifi=0) unless proprietary mt_wifi/l1dat SDK is present.
+SMP_DISPATCH_FILE="${DST_PKG_DIR}/smp_util/files/smp-dispatch.sh"
+if [[ ! -f "${SMP_DISPATCH_FILE}" ]]; then
+	echo "ERROR: Expected smp-dispatch.sh not found: ${SMP_DISPATCH_FILE}" >&2
+	exit 1
+fi
+cat > "${SMP_DISPATCH_FILE}" << 'EOF'
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Copyright (C) 2026 MediaTek Inc.
+#
+# Dispatch to the SMP/RPS tuning script for the driver stack in this build:
+#   - proprietary SDK (mt_wifi / l1dat) -> smp.sh
+#   - open-source mac80211 or wired-only -> smp-mt76.sh
+
+SMP_MT76="/sbin/smp-mt76.sh"
+SMP="/sbin/smp.sh"
+
+if command -v l1dat >/dev/null 2>&1 || [ -n "$(find /lib/modules/"$(uname -r)" -name 'mt_wifi*.ko' 2>/dev/null)" ]; then
+	[ -x "$SMP" ] && exec "$SMP" "$@"
+else
+	[ -x "$SMP_MT76" ] && exec "$SMP_MT76" "$@"
+fi
+
+exit 0
+EOF
+chmod 0755 "${SMP_DISPATCH_FILE}"
 
 # Record manifest for idempotency & upstream tracking
 feeds_commit="$(git -C "${FEEDS_DIR}" rev-parse HEAD 2>/dev/null || echo 'unknown')"
