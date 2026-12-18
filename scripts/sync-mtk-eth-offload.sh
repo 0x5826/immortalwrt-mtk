@@ -54,6 +54,10 @@ is_allowed_patch() {
 		999-ppe-28-mtk_ppe-add-mxl862-switch-dsa-tag-8021q-flow-offload-support.patch)
 			return 1
 			;;
+		999-eth-99-*)
+			# Local downstream eth fix patch, never overwrite or delete
+			return 1
+			;;
 		999-ppe-99-*)
 			# Local DIY dynamic PPE entries patch, never overwrite or delete
 			return 1

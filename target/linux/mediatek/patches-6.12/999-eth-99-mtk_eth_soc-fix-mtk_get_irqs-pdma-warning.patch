@@ -1,0 +1,89 @@
+From: dante <dante@seckv.com>
+Subject: [PATCH] net: ethernet: mtk_eth_soc: handle MTK_PDMA_INT indexed IRQs without legacy DT warning
+
+After 999-eth-09-mtk_eth_soc-add-rss-support.patch, MT7988/MT7987 with
+MTK_PDMA_INT provide 4 PDMA IRQs followed by 4 FE IRQs by index without
+interrupt-names, and all IRQ consumers use eth->irq_pdma[] / eth->irq_fe[].
+Handle MTK_PDMA_INT directly (with error checks on irq_pdma) to avoid the
+spurious "legacy DT: missing interrupt-names." warning and prevent named
+IRQ lookup from returning early into the unused eth->irq[] array.
+
+---
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -4417,46 +4417,49 @@
+ {
+ 	int i;
+ 
+-	/* future SoCs beginning with MT7988 should use named IRQs in dts */
+-	eth->irq[MTK_FE_IRQ_TX] = platform_get_irq_byname_optional(pdev, "fe1");
+-	eth->irq[MTK_FE_IRQ_RX] = platform_get_irq_byname_optional(pdev, "fe2");
+-	if (eth->irq[MTK_FE_IRQ_TX] >= 0 && eth->irq[MTK_FE_IRQ_RX] >= 0)
++	if (MTK_HAS_CAPS(eth->soc->caps, MTK_PDMA_INT)) {
++		for (i = 0; i < MTK_PDMA_IRQ_NUM; i++) {
++			eth->irq_pdma[i] = platform_get_irq(pdev, i);
++			if (eth->irq_pdma[i] < 0) {
++				dev_err(&pdev->dev, "no PDMA IRQ%d resource found\n", i);
++				return -ENXIO;
++			}
++		}
++		for (i = 0; i < MTK_FE_IRQ_NUM; i++) {
++			eth->irq_fe[i] = platform_get_irq(pdev, MTK_PDMA_IRQ_NUM + i);
++			if (eth->irq_fe[i] < 0) {
++				dev_err(&pdev->dev, "no IRQ%d resource found\n", i);
++				return -ENXIO;
++			}
++		}
+ 		return 0;
++	}
+ 
+-	/* only use legacy mode if platform_get_irq_byname_optional returned -ENXIO */
+-	if (eth->irq[MTK_FE_IRQ_TX] != -ENXIO)
+-		return dev_err_probe(&pdev->dev, eth->irq[MTK_FE_IRQ_TX],
+-				     "Error requesting FE TX IRQ\n");
+-
+-	if (eth->irq[MTK_FE_IRQ_RX] != -ENXIO)
+-		return dev_err_probe(&pdev->dev, eth->irq[MTK_FE_IRQ_RX],
+-				     "Error requesting FE RX IRQ\n");
++	/* future SoCs without MTK_PDMA_INT may use named IRQs in dts */
++	eth->irq_fe[MTK_FE_IRQ_TX] = platform_get_irq_byname_optional(pdev, "fe1");
++	eth->irq_fe[MTK_FE_IRQ_RX] = platform_get_irq_byname_optional(pdev, "fe2");
++	if (eth->irq_fe[MTK_FE_IRQ_TX] >= 0 && eth->irq_fe[MTK_FE_IRQ_RX] >= 0)
++		return 0;
++
++	if (eth->irq_fe[MTK_FE_IRQ_TX] != -ENXIO)
++		return dev_err_probe(&pdev->dev, eth->irq_fe[MTK_FE_IRQ_TX],
++				     "Error requesting FE TX IRQ\n");
++
++	if (eth->irq_fe[MTK_FE_IRQ_RX] != -ENXIO)
++		return dev_err_probe(&pdev->dev, eth->irq_fe[MTK_FE_IRQ_RX],
++				     "Error requesting FE RX IRQ\n");
+ 
+ 	if (!MTK_HAS_CAPS(eth->soc->caps, MTK_SHARED_INT))
+ 		dev_warn(&pdev->dev, "legacy DT: missing interrupt-names.");
+ 
+-	if (MTK_HAS_CAPS(eth->soc->caps, MTK_PDMA_INT)) {
+-		for (i = 0; i < MTK_PDMA_IRQ_NUM; i++)
+-			eth->irq_pdma[i] = platform_get_irq(pdev, i);
+-	}
+-
+-	/* legacy way:
+-	 * On MTK_SHARED_INT SoCs (MT7621 + MT7628) the first IRQ is taken
+-	 * from devicetree and used for both RX and TX - it is shared.
+-	 * On SoCs with non-shared IRQs the first entry is not used,
+-	 * the second is for TX, and the third is for RX.
+-	 */
+ 	for (i = 0; i < MTK_FE_IRQ_NUM; i++) {
+ 		if (MTK_HAS_CAPS(eth->soc->caps, MTK_SHARED_INT) && i > 0)
+ 			eth->irq_fe[i] = eth->irq_fe[0];
+-		else if (MTK_HAS_CAPS(eth->soc->caps, MTK_PDMA_INT))
+-			eth->irq_fe[i] =
+-				platform_get_irq(pdev, MTK_PDMA_IRQ_NUM + i);
+ 		else
+ 			eth->irq_fe[i] = platform_get_irq(pdev, i);
+ 
+ 		if (eth->irq_fe[i] < 0) {
+ 			dev_err(&pdev->dev, "no IRQ%d resource found\n", i);
+ 			return -ENXIO;
+ 		}
+ 	}
