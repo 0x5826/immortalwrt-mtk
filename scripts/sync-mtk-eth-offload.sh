@@ -44,8 +44,13 @@ fi
 is_allowed_patch() {
 	local name="$1"
 
-	# Explicit exclusions (hard deps on unported DSA/board code or DIY conflicts)
+	# Explicit exclusions (hard deps on unported DSA/board/TOPS code or DIY conflicts)
 	case "${name}" in
+		999-eth-36-mtk_eth_soc-change-TOP_MISC_NETSYS_PCS_MUX-for-NETSYSv3.patch)
+			# Requires 999-dts-mt7988a-rfb-18 (topmisc base 0x11d10084 -> 0x11d10000 for TOPS).
+			# Without rfb-18, offset 0x84 writes to 0x11d10108 and breaks GMAC2 (sfp-lan) USXGMII1 mux.
+			return 1
+			;;
 		999-ppe-28-mtk_ppe-add-mxl862-switch-dsa-tag-8021q-flow-offload-support.patch)
 			return 1
 			;;
@@ -228,6 +233,15 @@ cat > "${SMP_DISPATCH_FILE}" << 'EOF'
 
 SMP_MT76="/sbin/smp-mt76.sh"
 SMP="/sbin/smp.sh"
+
+# Serialize netfilter flow-offload workqueues to match the single global
+# mtk_flow_offload_mutex and prevent multi-core kworker spin contention
+# under high concurrent flow counts (e.g. 20k+ flows on 32K PPE).
+for wq in /sys/devices/virtual/workqueue/nf_ft_offload_add \
+	  /sys/devices/virtual/workqueue/nf_ft_offload_del \
+	  /sys/devices/virtual/workqueue/nf_ft_offload_stats; do
+	[ -w "$wq/max_active" ] && echo 1 > "$wq/max_active"
+done
 
 if command -v l1dat >/dev/null 2>&1 || [ -n "$(find /lib/modules/"$(uname -r)" -name 'mt_wifi*.ko' 2>/dev/null)" ]; then
 	[ -x "$SMP" ] && exec "$SMP" "$@"

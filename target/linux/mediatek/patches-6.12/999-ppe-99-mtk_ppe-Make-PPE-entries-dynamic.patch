@@ -12,6 +12,8 @@ Covers:
   mtk_ppe_init_foe_table, mtk_ppe_start (999-ppe-23/44), mtk_ppe_stop
 - mtk_ppe_offload.c: 464xlat lookup loop (999-ppe-39, with NULL check)
 - mtk_ppe_debugfs.c: mtk_ppe_debugfs_foe_show
+- mtk_ppe_regs.h: widen MTK_PPE_MIB_SER_CR_ADDR from GENMASK(13, 0) to
+  GENMASK(15, 0) so 32K PPE MIB accounting works for indices >= 0x4000
 
 ---
 diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
@@ -234,3 +236,16 @@ index 2275c98..2331854 100644
  		struct mtk_foe_entry *entry = mtk_foe_get_entry(ppe, i);
  		struct mtk_foe_mac_info *l2;
  		struct mtk_flow_addr_info ai = {};
+diff --git a/drivers/net/ethernet/mediatek/mtk_ppe_regs.h b/drivers/net/ethernet/mediatek/mtk_ppe_regs.h
+index a6e0319..f3e9b50 100644
+--- a/drivers/net/ethernet/mediatek/mtk_ppe_regs.h
++++ b/drivers/net/ethernet/mediatek/mtk_ppe_regs.h
+@@ -180,7 +180,7 @@ enum {
+ 
+ #define MTK_PPE_MIB_SER_CR			0x33C
+ #define MTK_PPE_MIB_SER_CR_ST			BIT(16)
+-#define MTK_PPE_MIB_SER_CR_ADDR			GENMASK(13, 0)
++#define MTK_PPE_MIB_SER_CR_ADDR			GENMASK(15, 0)
+ 
+ #define MTK_PPE_MIB_SER_R0			0x340
+ #define MTK_PPE_MIB_SER_R0_BYTE_CNT_LOW		GENMASK(31, 0)
