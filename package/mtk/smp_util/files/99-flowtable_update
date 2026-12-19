@@ -2,11 +2,20 @@
 # SPDX-License-Identifier: GPL-2.0-only
 #
 # Copyright (C) 2025 MediaTek Inc.
-#
+# Re-apply SMP/RPS affinity when physical Ethernet or Wi-Fi interfaces appear.
+# Note: hotplug-call sources this script, so never call exit at top level.
 
-if [ add = "$ACTION" ]; then
-	if [ "$DEVICENAME" != "" ]; then
-		sh /sbin/smp-dispatch.sh
-	fi
+if [ "$ACTION" = "add" ]; then
+	case "$DEVICENAME" in
+		eth*|lan*|wan*|sfp*|wlan*|phy*|*mld*)
+			(
+				mkdir -p /var/lock
+				exec 9>/var/lock/mtk-smp.lock
+				if command -v flock >/dev/null 2>&1; then
+					flock 9 || exit 0
+				fi
+				/sbin/smp-dispatch.sh
+			) </dev/null >/dev/null 2>&1 &
+			;;
+	esac
 fi
-

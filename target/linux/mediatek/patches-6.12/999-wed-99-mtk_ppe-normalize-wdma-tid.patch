@@ -1,0 +1,44 @@
+From: ImmortalWrt MTK Port <noreply@localhost>
+Subject: [PATCH] net: ethernet: mtk_ppe: normalize IP TOS/DSCP to 802.11 TID for WED
+
+Patch 999-wed-07 passes the raw 8-bit IP TOS field (`match.key->tos`) into
+`info.tid` before calling `ndo_fill_forward_path()`. Unlike MediaTek's
+downstream proprietary/SDK Wi-Fi drivers, mainline open-source mt76
+(`mt7915_net_fill_forward_path` / `mt7996_net_fill_forward_path`) does not
+translate `path->mtk_wdma.tid`, causing raw 8-bit TOS values (including ECN
+bits and DSCP values > 7) to be truncated directly into the 4-bit
+`MTK_FOE_WINFO_AMSDU_TID` field on NETSYS v3 (WED v3), which can produce
+invalid 802.11 TIDs (8..15).
+
+Convert the 8-bit IP TOS to the standard 3-bit 802.11 UP/TID (`(dscp >> 5) & 0x7`)
+before querying `mtk_flow_get_wdma_info()`, and clamp `tid & 0x7` when
+programming `MTK_FOE_WINFO_AMSDU_TID` in `mtk_foe_entry_set_wdma()`.
+
+Signed-off-by: ImmortalWrt MTK Port <noreply@localhost>
+---
+ drivers/net/ethernet/mediatek/mtk_ppe.c         | 2 +-
+ drivers/net/ethernet/mediatek/mtk_ppe_offload.c | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+--- a/drivers/net/ethernet/mediatek/mtk_ppe.c
++++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
+@@ -744,7 +744,7 @@ int mtk_foe_entry_set_wdma(struct mtk_et
+ 		l2->w3info = FIELD_PREP(MTK_FOE_WINFO_WCID_V3, wcid) |
+ 			     FIELD_PREP(MTK_FOE_WINFO_BSS_V3, bss);
+ 		l2->amsdu = FIELD_PREP(MTK_FOE_WINFO_AMSDU_EN, amsdu_en);
+-		l2->amsdu |= FIELD_PREP(MTK_FOE_WINFO_AMSDU_TID, tid);
++		l2->amsdu |= FIELD_PREP(MTK_FOE_WINFO_AMSDU_TID, tid & 0x7);
+ 		break;
+ 	case 2:
+ 		*ib2 &= ~MTK_FOE_IB2_PORT_MG_V2;
+--- a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
++++ b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
+@@ -313,7 +313,7 @@ mtk_flow_set_output_device(struct mtk_et
+ 	u32 ct_mark = 0;
+ 	int pse_port, dsa_port, queue;
+ 
+-	info.tid = dscp;
++	info.tid = (dscp >> 5) & 0x7;
+ 	if (mtk_flow_get_wdma_info(odev, dest_mac, &info) == 0) {
+ 		mtk_foe_entry_set_wdma(eth, foe, info.wdma_idx, info.queue,
+ 				       info.bss, info.wcid, info.tid, info.amsdu);

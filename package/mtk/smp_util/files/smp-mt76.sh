@@ -2,79 +2,77 @@
 # SPDX-License-Identifier: GPL-2.0-only
 #
 # Copyright (C) 2022 MediaTek Inc.
-#
-
-source /sbin/flowtable.sh
+# Adapted for ImmortalWrt/OpenWrt (firewall4 owns nftables flowtable).
 
 OPTIMIZED_FOR="$1"
-CPU_LIST=`cat /proc/interrupts | sed -n '1p'`
-NUM_OF_CPU=0; for i in $CPU_LIST; do NUM_OF_CPU=`expr $NUM_OF_CPU + 1`; done;
+CPU_LIST=$(sed -n '1p' /proc/interrupts)
+NUM_OF_CPU=0
+for i in $CPU_LIST; do
+	NUM_OF_CPU=$((NUM_OF_CPU + 1))
+done
 DEFAULT_RPS=0
 
 . /lib/functions.sh
 
 RPS_IF_LIST=""
+WIFI_IF_LIST=""
 NUM_WIFI_CARD=0
 WIFI_RADIO1=0
 WIFI_RADIO2=0
 WIFI_RADIO3=0
 WED_ENABLE=0
-NFT_ENABLE=1
-HW_OFFLOAD=1
+MT7988_WIFI_VIRQ_BALANCE=0
 
 WIFI_MODULE_LIST='mt7915e mt7996e mt7999e'
 
+sanitize_ifname()
+{
+	printf '%s' "$1" | sed 's/[^a-zA-Z0-9_]/_/g'
+}
+
 get_if_info()
 {
-	# try to get all wifi and eth net interface.
 	dbg2 "try to get all wifi and eth net interface."
-	NET_IF_LIST=`ls /sys/class/net`
-	for vif in $NET_IF_LIST;
-	do
-		if [[ "$vif" == "eth"* ]] ||  \
-		[[ "$vif" == "lan"* ]] || [[ "$vif" == "wan"* ]] || \
-		[[ "$vif" == "wlan"* ]] || [[ "$vif" == "phy"* ]] || \
-		[[ "$vif" == *"mld"* ]]; then
-			RPS_IF_LIST="$RPS_IF_LIST $vif"
-		fi
-	done;
+	NET_IF_LIST=$(ls /sys/class/net 2>/dev/null)
+	for vif in $NET_IF_LIST; do
+		case "$vif" in
+			eth*|lan*|wan*|sfp*|wlan*|phy*|*mld*)
+				RPS_IF_LIST="$RPS_IF_LIST $vif"
+				;;
+		esac
+	done
 	dbg2 "RPS_IF_LIST = $RPS_IF_LIST"
 
-	# try to get wifi physical card num.
+	# Count physical Wi-Fi radios without failing on wired-only boards
 	dbg2 "try to get wifi physical card num."
-	VIRTUAL_RADIO_LIST=`ls -l /sys/class/ieee80211/ | awk -F 'devices' '{print $2}' | awk -F 'phy' '{print $1}' | uniq`
-	for v in $VIRTUAL_RADIO_LIST;
-	do
-		NUM_WIFI_CARD=`expr $NUM_WIFI_CARD + 1`
-		dbg2 "physical raido $v"
-		if [[ $v == *"wmac"* ]]; then
-			WIFI_RADIO1=1
-		fi
+	if [ -d /sys/class/ieee80211 ]; then
+		VIRTUAL_RADIO_LIST=$(ls -l /sys/class/ieee80211/ 2>/dev/null | \
+			awk -F 'devices' 'NF > 1 {print $2}' | \
+			awk -F 'phy' '{print $1}' | sort -u)
+		for v in $VIRTUAL_RADIO_LIST; do
+			NUM_WIFI_CARD=$((NUM_WIFI_CARD + 1))
+			dbg2 "physical radio $v"
+			case "$v" in
+				*wmac*|*wbsys*|*18000000.wifi*|*platform*wifi*) WIFI_RADIO1=1 ;;
+			esac
+			case "$v" in
+				*pci0000*) WIFI_RADIO2=1 ;;
+			esac
+			case "$v" in
+				*pci0001*) WIFI_RADIO3=1 ;;
+			esac
+		done
+	fi
 
-		if [[ $v == *"wbsys"* ]]; then
-			WIFI_RADIO1=1
-		fi
-
-		if [[ $v == *"pci0000"* ]]; then
-			WIFI_RADIO2=1
-		fi
-
-		if [[ $v == *"pci0001"* ]]; then
-			WIFI_RADIO3=1
-		fi
-	done;
-
-
-	for v in $WIFI_MODULE_LIST;
-	do
-		if [[ -f "/sys/module/$v/parameters/wed_enable" ]]; then
-			WED_ENABLE_LIST=`cat /sys/module/$v/parameters/wed_enable`
+	for v in $WIFI_MODULE_LIST; do
+		if [ -f "/sys/module/$v/parameters/wed_enable" ]; then
+			WED_ENABLE_LIST=$(cat "/sys/module/$v/parameters/wed_enable" 2>/dev/null)
 			dbg2 "wed enable ori info $v $WED_ENABLE_LIST"
-			if [[ $WED_ENABLE_LIST == "Y" ]]; then
+			if [ "$WED_ENABLE_LIST" = "Y" ]; then
 				WED_ENABLE=1
 			fi
 		fi
-	done;
+	done
 	dbg2 "NUM_WIFI_CARD = $NUM_WIFI_CARD"
 	dbg2 "platform wifi enable = $WIFI_RADIO1"
 	dbg2 "pcie1 wifi enable = $WIFI_RADIO2"
@@ -86,7 +84,6 @@ get_if_info()
 # $2: irq list for added.
 CPU_AFFINITY_ADD()
 {
-	eval oval=\$CPU${1}_AFFINITY
 	eval CPU${1}_AFFINITY=\"\$CPU${1}_AFFINITY $2\"
 }
 
@@ -94,50 +91,31 @@ CPU_AFFINITY_ADD()
 # $2: Interface name for added.
 CPU_RPS_ADD()
 {
-	eval oval=\$CPU${1}_RPS
 	eval CPU${1}_RPS=\"\$CPU${1}_RPS $2\"
 	dbg2 "CPU${1}_RPS=\"\$CPU${1}_RPS $2\""
 }
 
 MT7988()
 {
-	num_of_wifi=$1
+	num_of_wifi="$1"
 	DEFAULT_RPS=0
 
-	#Physical IRQ# setting
-	#Ethernet RSS feature enables 4 Rx rings
+	# Physical IRQ# setting (Ethernet RSS enables 4 Rx rings + 1 Tx ring)
 	eth_irq_rx0=221
 	eth_irq_rx1=222
 	eth_irq_rx2=223
 	eth_irq_rx3=224
 	eth_irq_tx=229
-	wifi1_irq_pcie0=524288
-	wifi1_irq_pcie1=134742016
-	wifi2_irq_pcie0=
-	wifi2_irq_pcie1=
 
-	if [[ "$WED_ENABLE" -eq "1" ]]; then
-		if [[ "$NFT_ENABLE" -eq "1" ]]; then
-			dbg2 "WED_ENABLE ON irq/nftables setting"
-			nftables_flowoffload_enable "$HW_OFFLOAD"
-		else
-			dbg2 "WED_ENABLE ON irq/iptables setting"
-			iptables_flowoffload_enable "$HW_OFFLOAD"
-		fi
-	else
-		dbg2 "WED_ENABLE OFF irq/iptable seting"
-	fi
+	for vif in $NET_IF_LIST; do
+		case "$vif" in
+			wlan*|phy*|*mld*)
+				WIFI_IF_LIST="$WIFI_IF_LIST $vif"
+				;;
+		esac
+	done
+	dbg2 "WIFI_IF_LIST = $WIFI_IF_LIST"
 
-	for vif in $NET_IF_LIST;
-	do
-		if [[ "$vif" == "wlan"* ]] || [[ "$vif" == "phy"* ]] || [[ "$vif" == *"mld"* ]]; then
-			WIFI_IF_LIST="$WIFI_IF_LIST $vif"
-		fi
-	done;
-	dbg2 "$WIFI_IF_LIST = $WIFI_IF_LIST"
-	# Please update the CPU binding in each cases.
-	# CPU#_AFFINITY="add binding irq number here"
-	# CPU#_RPS="add binding interface name here"
 	if [ "$num_of_wifi" = "0" ]; then
 		CPU0_AFFINITY="$eth_irq_rx0 $eth_irq_tx"
 		CPU1_AFFINITY="$eth_irq_rx1"
@@ -149,11 +127,12 @@ MT7988()
 		CPU2_RPS=""
 		CPU3_RPS=""
 	else
-		#we bound all wifi card to cpu0 and bound eth to cpu
+		# Isolate Ethernet PDMA IRQs onto CPU2/CPU3 and reserve CPU0/CPU1 for Wi-Fi/WED
 		CPU0_AFFINITY=""
 		CPU1_AFFINITY=""
 		CPU2_AFFINITY="$eth_irq_rx0 $eth_irq_rx1 $eth_irq_tx"
 		CPU3_AFFINITY="$eth_irq_rx2 $eth_irq_rx3"
+		MT7988_WIFI_VIRQ_BALANCE=1
 
 		CPU0_RPS="$WIFI_IF_LIST"
 		CPU1_RPS="$WIFI_IF_LIST"
@@ -168,67 +147,38 @@ MT7988()
 
 MT7986()
 {
-	num_of_wifi=$1
+	num_of_wifi="$1"
 	DEFAULT_RPS=0
 
-	#Physical IRQ# setting
-	#Ethernet RSS feature enables 4 Rx rings
+	# Physical IRQ# setting (Ethernet RSS enables 4 Rx rings + 1 Tx ring)
 	eth_irq_rx0=221
 	eth_irq_rx1=222
 	eth_irq_rx2=223
 	eth_irq_rx3=224
 	eth_irq_tx=229
-	wifi1_irq=
-	wifi2_irq=
-	wifi3_irq=
+	wifi1_irq=""
+	wifi2_irq=""
+	wifi3_irq=""
 
-	if [[ "$WED_ENABLE" -eq "1" ]]; then
-		if [[ "$NFT_ENABLE" -eq "1" ]]; then
-			dbg2 "WED_ENABLE ON irq/nftables setting"
-			nftables_flowoffload_enable "$HW_OFFLOAD"
-		else
-			dbg2 "WED_ENABLE ON irq/iptables setting"
-			iptables_flowoffload_enable "$HW_OFFLOAD"
-		fi
-
-		#AX6000 AX7800 - SOC
-		if [[ "$WIFI_RADIO1" -eq "1" ]]; then
-			wifi1_irq=238
-		fi
-		#AX7800 - PCIE0
-		if [[ "$WIFI_RADIO2" -eq "1" ]]; then
-			wifi2_irq=237
-		fi
-		#AX7800 - PCIE1
-		#if [[ "$WIFI_RADIO3" -eq "1" ]]; then
-		#	wifi3_irq=239
-		#fi
+	if [ "$WED_ENABLE" = "1" ]; then
+		dbg2 "WED_ENABLE ON irq setting"
+		[ "$WIFI_RADIO1" = "1" ] && wifi1_irq=238
+		[ "$WIFI_RADIO2" = "1" ] && wifi2_irq=237
 	else
-		dbg2 "WED_ENABLE OFF irq/iptable seting"
-		#AX6000 AX7800 - SOC
-		if [[ "$WIFI_RADIO1" -eq "1" ]]; then
-			wifi1_irq=245
-		fi
-		#AX7800 - PCIE0
-		if [[ "$WIFI_RADIO2" -eq "1" ]]; then
-			wifi2_irq=246
-		fi
-		#AX7800 - PCIE1
-		#if [[ "$WIFI_RADIO3" -eq "1" ]]; then
-		#	wifi3_irq=247
-		#fi
+		dbg2 "WED_ENABLE OFF irq setting"
+		[ "$WIFI_RADIO1" = "1" ] && wifi1_irq=245
+		[ "$WIFI_RADIO2" = "1" ] && wifi2_irq=246
 	fi
 
-	for vif in $NET_IF_LIST;
-	do
-		if [[ "$vif" == "wlan"* ]] || [[ "$vif" == "phy"* ]]; then
-			WIFI_IF_LIST="$WIFI_IF_LIST $vif"
-		fi
-	done;
-	dbg2 "$WIFI_IF_LIST = $WIFI_IF_LIST"
-	# Please update the CPU binding in each cases.
-	# CPU#_AFFINITY="add binding irq number here"
-	# CPU#_RPS="add binding interface name here"
+	for vif in $NET_IF_LIST; do
+		case "$vif" in
+			wlan*|phy*|*mld*)
+				WIFI_IF_LIST="$WIFI_IF_LIST $vif"
+				;;
+		esac
+	done
+	dbg2 "WIFI_IF_LIST = $WIFI_IF_LIST"
+
 	if [ "$num_of_wifi" = "0" ]; then
 		CPU0_AFFINITY="$eth_irq_rx0"
 		CPU1_AFFINITY="$eth_irq_rx1 $eth_irq_tx"
@@ -240,7 +190,6 @@ MT7986()
 		CPU2_RPS=""
 		CPU3_RPS=""
 	else
-		#we bound all wifi card to cpu1 and bound eth to cpu0
 		CPU0_AFFINITY="$eth_irq_rx0"
 		CPU1_AFFINITY="$eth_irq_rx1 $eth_irq_tx"
 		CPU2_AFFINITY="$eth_irq_rx2 $wifi2_irq $wifi3_irq"
@@ -259,38 +208,24 @@ MT7986()
 
 MT7981()
 {
-	num_of_wifi=$1
+	num_of_wifi="$1"
 	DEFAULT_RPS=0
 
-	#Physical IRQ# setting
+	# Physical IRQ# setting
 	eth_irq_rx=221
 	eth_irq_tx=229
-	wifi1_irq=
-	wifi2_irq=
-	wifi3_irq=
+	wifi1_irq=""
+	wifi2_irq=""
+	wifi3_irq=""
 
-	#AX3000
-	if [[ "$WED_ENABLE" -eq "1" ]]; then
-		if [[ "$NFT_ENABLE" -eq "1" ]]; then
-			dbg2 "WED_ENABLE ON irq/nftables setting"
-			nftables_flowoffload_enable "$HW_OFFLOAD"
-		else
-			dbg2 "WED_ENABLE ON irq/iptables setting"
-			iptables_flowoffload_enable "$HW_OFFLOAD"
-		fi
-
-		if [[ "$WIFI_RADIO1" -eq "1" ]]; then
-			wifi1_irq=237
-		fi
+	if [ "$WED_ENABLE" = "1" ]; then
+		dbg2 "WED_ENABLE ON irq setting"
+		[ "$WIFI_RADIO1" = "1" ] && wifi1_irq=237
 	else
-		if [[ "$WIFI_RADIO1" -eq "1" ]]; then
-			wifi1_irq=245
-		fi
+		dbg2 "WED_ENABLE OFF irq setting"
+		[ "$WIFI_RADIO1" = "1" ] && wifi1_irq=245
 	fi
 
-	# Please update the CPU binding in each cases.
-	# CPU#_AFFINITY="add binding irq number here"
-	# CPU#_RPS="add binding interface name here"
 	if [ "$num_of_wifi" = "0" ]; then
 		CPU0_AFFINITY="$eth_irq_rx"
 		CPU1_AFFINITY="$eth_irq_tx"
@@ -298,7 +233,6 @@ MT7981()
 		CPU0_RPS="$RPS_IF_LIST"
 		CPU1_RPS="$RPS_IF_LIST"
 	else
-		#we bound all wifi card to cpu0 and bound eth to cpu1
 		CPU0_AFFINITY="$wifi1_irq $wifi2_irq $wifi3_irq"
 		CPU1_AFFINITY="$eth_irq_rx $eth_irq_tx"
 
@@ -311,39 +245,27 @@ MT7981()
 
 MT7622()
 {
-	num_of_wifi=$1
+	num_of_wifi="$1"
 	DEFAULT_RPS=0
 
-	#Physical IRQ# setting
+	# Physical IRQ# setting
 	eth0_irq=224
 	eth1_irq=225
-	wifi1_irq=
-	wifi2_irq=
-	wifi3_irq=
-	#AX1200 AX3200
-	if [[ "$WIFI_RADIO1" -eq "1" ]]; then
-		wifi1_irq=211
-	fi
-	#AX1800 AX3200
-	if [[ "$WIFI_RADIO2" -eq "1" ]]; then
-		wifi2_irq=214
-	fi
-	#AX3600
-	if [[ "$WIFI_RADIO3" -eq "1" ]]; then
-		wifi3_irq=215
-	fi
+	wifi1_irq=""
+	wifi2_irq=""
+	wifi3_irq=""
 
-	# Please update the CPU binding in each cases.
-	# CPU#_AFFINITY="add binding irq number here"
-	# CPU#_RPS="add binding interface name here"
-	if [ "$num_of_wifi" == "0" ]; then
+	[ "$WIFI_RADIO1" = "1" ] && wifi1_irq=211
+	[ "$WIFI_RADIO2" = "1" ] && wifi2_irq=214
+	[ "$WIFI_RADIO3" = "1" ] && wifi3_irq=215
+
+	if [ "$num_of_wifi" = "0" ]; then
 		CPU0_AFFINITY="$eth0_irq"
 		CPU1_AFFINITY="$eth1_irq"
 
 		CPU0_RPS="$RPS_IF_LIST"
 		CPU1_RPS="$RPS_IF_LIST"
 	else
-		#we bound all wifi card to cpu0 and bound eth to cpu1
 		CPU0_AFFINITY="$wifi1_irq $wifi2_irq $wifi3_irq"
 		CPU1_AFFINITY="$eth0_irq $eth1_irq"
 
@@ -357,68 +279,71 @@ MT7622()
 
 setup_model()
 {
-	board=$(board_name)
-	num_of_wifi=$NUM_WIFI_CARD
+	compat=""
+	[ -r /proc/device-tree/compatible ] && \
+		compat=$(tr '\0' ' ' < /proc/device-tree/compatible 2>/dev/null)
+	board=$(board_name 2>/dev/null)
+	num_of_wifi="$NUM_WIFI_CARD"
 
-	if [[ $board == *"7988"* ]]; then
-		dbg "setup_model: MT7988 NUM_WIFI_CARD=$num_of_wifi"
-		MT7988 $num_of_wifi
-	elif [[ $board == *"7986"* ]]; then
-		dbg "setup_model: MT7986 NUM_WIFI_CARD=$num_of_wifi"
-		MT7986 $num_of_wifi
-	elif [[ $board == *"7981"* ]]; then
-		dbg "setup_model: MT7981 NUM_WIFI_CARD=$num_of_wifi"
-		MT7981 $num_of_wifi
-	elif [[ $board == *"7622"* ]]; then
-		dbg "setup_model: MT7622 NUM_WIFI_CARD=$num_of_wifi"
-		MT7622 $num_of_wifi
-	elif [[ $board == *"bpi-r4"* ]]; then
-		dbg "setup_model: bpi-r4 NUM_WIFI_CARD=$num_of_wifi"
-		MT7988 $num_of_wifi
-	elif [[ $board == *"7987"* ]]; then
-		dbg "setup_model: MT7987 NUM_WIFI_CARD=$num_of_wifi"
-		MT7988 $num_of_wifi
-	fi
+	case " $compat $board " in
+		*mt7988*|*7988*|*bpi-r4*)
+			dbg "setup_model: MT7988 NUM_WIFI_CARD=$num_of_wifi"
+			MT7988 "$num_of_wifi"
+			;;
+		*mt7987*|*7987*)
+			dbg "setup_model: MT7987 NUM_WIFI_CARD=$num_of_wifi"
+			MT7988 "$num_of_wifi"
+			;;
+		*mt7986*|*7986*)
+			dbg "setup_model: MT7986 NUM_WIFI_CARD=$num_of_wifi"
+			MT7986 "$num_of_wifi"
+			;;
+		*mt7981*|*7981*)
+			dbg "setup_model: MT7981 NUM_WIFI_CARD=$num_of_wifi"
+			MT7981 "$num_of_wifi"
+			;;
+		*mt7622*|*7622*)
+			dbg "setup_model: MT7622 NUM_WIFI_CARD=$num_of_wifi"
+			MT7622 "$num_of_wifi"
+			;;
+		*)
+			dbg "setup_model: unsupported board=$board compat=$compat"
+			;;
+	esac
 }
 
 get_virtual_irq()
 {
-	PHY_POS=`expr $NUM_OF_CPU + 3` #physical irq # position in /proc/interrups may vary with the number of CPU up
-	target_phy_irq=$1
-	cat /proc/interrupts | sed 's/:/ /g'| awk '$1 ~ /^[0-9]+$/' | while read line
-	do
-		set -- $line
-		phy_irq=$(eval "echo \$$PHY_POS")
-		if [ $phy_irq == $target_phy_irq ]; then
-			echo $1
-			return
-		fi
-	done
+	awk -v pos="$((NUM_OF_CPU + 3))" -v target="$1" '
+		$1 ~ /^[0-9]+:$/ && $pos == target {
+			sub(/:$/, "", $1)
+			print $1
+			exit
+		}
+	' /proc/interrupts
 }
 
 set_rps_cpu_bitmap()
 {
 	dbg2 "# Scan binding interfaces of each cpu"
-	# suppose the value of interface_var is null or hex
 	num=0
-	while [ "$num" -lt "$NUM_OF_CPU" ];do
-		cpu_bit=$((2 ** $num))
+	while [ "$num" -lt "$NUM_OF_CPU" ]; do
+		cpu_bit=$((1 << num))
 		eval rps_list=\$CPU${num}_RPS
 		dbg2 "# CPU$num: rps_list=$rps_list"
 		for i in $rps_list; do
-			var=${VAR_PREFIX}_${i//'-'/_}
-			var=${var//'.'/_}
+			var="${VAR_PREFIX}_$(sanitize_ifname "$i")"
 			eval ifval=\$$var
 			dbg2 "[var val before] \$$var=$ifval"
 			if [ -z "$ifval" ]; then
-				eval $var=$cpu_bit
+				eval "$var=$cpu_bit"
 			else
-				eval $var=`expr $ifval + $cpu_bit`
+				eval "$var=$((ifval + cpu_bit))"
 			fi
 			eval ifval=\$$var
 			dbg2 "[rps val after]$i=$ifval"
 		done
-		num=`expr $num + 1`
+		num=$((num + 1))
 	done
 }
 
@@ -427,17 +352,17 @@ set_rps_cpus()
 {
 	dbg2 "# Setup rps of the interfaces, $RPS_IF_LIST."
 	for i in $RPS_IF_LIST; do
-		var=${VAR_PREFIX}_${i//'-'/_}
-		var=${var//'.'/_}
+		var="${VAR_PREFIX}_$(sanitize_ifname "$i")"
 		eval cpu_map=\$$var
-		if [ -d /sys/class/net/$i ]; then
-			if [ ! -z $cpu_map ]; then
-				cpu_map=`printf '%x' $cpu_map`
-				dbg "echo $cpu_map > /sys/class/net/$i/queues/rx-0/rps_cpus"
-				echo $cpu_map > /sys/class/net/$i/queues/rx-0/rps_cpus
-			elif [ ! -z $1 ]; then
-				dbg "echo $1 > /sys/class/net/$i/queues/rx-0/rps_cpus"
-				echo $1 > /sys/class/net/$i/queues/rx-0/rps_cpus
+		rps_path="/sys/class/net/$i/queues/rx-0/rps_cpus"
+		if [ -w "$rps_path" ]; then
+			if [ -n "$cpu_map" ]; then
+				cpu_map=$(printf '%x' "$cpu_map")
+				dbg "echo $cpu_map > $rps_path"
+				echo "$cpu_map" > "$rps_path" 2>/dev/null
+			elif [ -n "$1" ]; then
+				dbg "echo $1 > $rps_path"
+				echo "$1" > "$rps_path" 2>/dev/null
 			fi
 		fi
 	done
@@ -447,30 +372,51 @@ set_smp_affinity()
 {
 	dbg2 "# Setup affinity of each physical irq."
 	num=0
-	while [ "$num" -lt "$NUM_OF_CPU" ];do
+	while [ "$num" -lt "$NUM_OF_CPU" ]; do
 		eval smp_list=\$CPU${num}_AFFINITY
+		cpu_hex=$(printf '%x' "$((1 << num))")
 		for i in $smp_list; do
-			cpu_bit=$((2 ** $num))
-			virq=$(get_virtual_irq $i)
-			#virq=$i
+			virq=$(get_virtual_irq "$i")
 			dbg2 "irq p2v $i --> $virq"
-			if [ ! -z $virq ]; then
-				dbg "echo $cpu_bit > /proc/irq/$virq/smp_affinity"
-				echo $cpu_bit > /proc/irq/$virq/smp_affinity
+			if [ -n "$virq" ] && [ -w "/proc/irq/$virq/smp_affinity" ]; then
+				dbg "echo $cpu_hex > /proc/irq/$virq/smp_affinity"
+				echo "$cpu_hex" > "/proc/irq/$virq/smp_affinity" 2>/dev/null
 			fi
 		done
-		num=`expr $num + 1`
+		num=$((num + 1))
 	done
+
+	# On MT7988/MT7987 with PCIe Wi-Fi/WED, balance dynamic MSI/WED IRQs across CPU0 and CPU1
+	if [ "$MT7988_WIFI_VIRQ_BALANCE" = "1" ] && [ "$NUM_OF_CPU" -ge 2 ]; then
+		idx=0
+		wifi_virqs=$(awk '
+			$1 ~ /^[0-9]+:$/ && ($0 ~ /mt7996|mt7915|mtk_wed|wed[0-9]/) {
+				sub(/:$/, "", $1)
+				print $1
+			}
+		' /proc/interrupts)
+		for virq in $wifi_virqs; do
+			cpu_hex=$(printf '%x' "$((1 << (idx % 2)))")
+			if [ -w "/proc/irq/$virq/smp_affinity" ]; then
+				dbg "echo $cpu_hex > /proc/irq/$virq/smp_affinity"
+				echo "$cpu_hex" > "/proc/irq/$virq/smp_affinity" 2>/dev/null
+			fi
+			idx=$((idx + 1))
+		done
+	fi
 }
 
 # Improve SW path peak throughput by disabling the GRO fraglist feature.
 disable_gro_fraglist()
 {
-	for iface in /sys/class/net/*; do
-		iface=$(basename "$iface")
+	command -v ethtool >/dev/null 2>&1 || return 0
 
-		if ethtool -k "$iface" | grep -q "rx-gro-list"; then
-			ethtool -K "$iface" rx-gro-list off
+	for path in /sys/class/net/*; do
+		iface=$(basename "$path")
+		[ "$iface" = "lo" ] && continue
+
+		if ethtool -k "$iface" 2>/dev/null | grep -q "rx-gro-list: on"; then
+			ethtool -K "$iface" rx-gro-list off >/dev/null 2>&1
 		fi
 	done
 }
@@ -487,7 +433,7 @@ fi
 dbg()
 {
 	if [ "$DBG" -ge "1" ]; then
-		echo -e $1
+		printf '%s\n' "$1"
 	fi
 }
 
@@ -495,7 +441,7 @@ dbg()
 dbg2()
 {
 	if [ "$DBG" -ge "2" ]; then
-		echo -e $1
+		printf '%s\n' "$1"
 	fi
 }
 
@@ -505,7 +451,7 @@ VAR_PREFIX="autogen"
 get_if_info
 setup_model
 set_rps_cpu_bitmap
-set_rps_cpus $DEFAULT_RPS
+set_rps_cpus "$DEFAULT_RPS"
 set_smp_affinity
 disable_gro_fraglist
 #end of file

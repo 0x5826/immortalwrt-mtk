@@ -26,7 +26,9 @@ DST_PATCH_DIR="${REPO_ROOT}/target/linux/mediatek/patches-6.12"
 SRC_PPPQ="${FEEDS_DIR}/autobuild/unified/filogic/25.12/files/target/linux/mediatek/base-files/etc/init.d/pppq-ebl.init"
 DST_PPPQ="${REPO_ROOT}/target/linux/mediatek/filogic/base-files/etc/init.d/pppq-ebl"
 
-SRC_APPS=("netsys_dbg_util" "smp_util")
+# smp_util is maintained locally in package/mtk/smp_util (adapted for ImmortalWrt
+# firewall4 ownership, DT SoC detection, locked net hotplug, and workqueue tuning).
+SRC_APPS=("netsys_dbg_util")
 DST_PKG_DIR="${REPO_ROOT}/package/mtk"
 
 MANIFEST_FILE="${REPO_ROOT}/scripts/mtk-eth-sync.manifest"
@@ -60,6 +62,10 @@ is_allowed_patch() {
 			;;
 		999-ppe-99-*)
 			# Local DIY dynamic PPE entries patch, never overwrite or delete
+			return 1
+			;;
+		999-wed-99-*)
+			# Local downstream WED fix patch, never overwrite or delete
 			return 1
 			;;
 	esac
@@ -224,46 +230,6 @@ for app in "${SRC_APPS[@]}"; do
 	rm -rf "${dst_app}"
 	cp -R "${src_app}" "${dst_app}"
 done
-
-# Normalize smp-dispatch.sh for open-source mac80211 and wired-only builds:
-# use smp-mt76.sh (supports BPi-R4/MT7988 PDMA 4-queue IRQ affinity even when
-# num_of_wifi=0) unless proprietary mt_wifi/l1dat SDK is present.
-SMP_DISPATCH_FILE="${DST_PKG_DIR}/smp_util/files/smp-dispatch.sh"
-if [[ ! -f "${SMP_DISPATCH_FILE}" ]]; then
-	echo "ERROR: Expected smp-dispatch.sh not found: ${SMP_DISPATCH_FILE}" >&2
-	exit 1
-fi
-cat > "${SMP_DISPATCH_FILE}" << 'EOF'
-#!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-only
-#
-# Copyright (C) 2026 MediaTek Inc.
-#
-# Dispatch to the SMP/RPS tuning script for the driver stack in this build:
-#   - proprietary SDK (mt_wifi / l1dat) -> smp.sh
-#   - open-source mac80211 or wired-only -> smp-mt76.sh
-
-SMP_MT76="/sbin/smp-mt76.sh"
-SMP="/sbin/smp.sh"
-
-# Serialize netfilter flow-offload workqueues to match the single global
-# mtk_flow_offload_mutex and prevent multi-core kworker spin contention
-# under high concurrent flow counts (e.g. 20k+ flows on 32K PPE).
-for wq in /sys/devices/virtual/workqueue/nf_ft_offload_add \
-	  /sys/devices/virtual/workqueue/nf_ft_offload_del \
-	  /sys/devices/virtual/workqueue/nf_ft_offload_stats; do
-	[ -w "$wq/max_active" ] && echo 1 > "$wq/max_active"
-done
-
-if command -v l1dat >/dev/null 2>&1 || [ -n "$(find /lib/modules/"$(uname -r)" -name 'mt_wifi*.ko' 2>/dev/null)" ]; then
-	[ -x "$SMP" ] && exec "$SMP" "$@"
-else
-	[ -x "$SMP_MT76" ] && exec "$SMP_MT76" "$@"
-fi
-
-exit 0
-EOF
-chmod 0755 "${SMP_DISPATCH_FILE}"
 
 # Record manifest for idempotency & upstream tracking
 feeds_commit="$(git -C "${FEEDS_DIR}" rev-parse HEAD 2>/dev/null || echo 'unknown')"

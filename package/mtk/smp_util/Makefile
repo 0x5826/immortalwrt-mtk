@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=smp_util
 PKG_VERSION:=1
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)
 PKG_CONFIG_DEPENDS:=
@@ -24,7 +24,7 @@ define Package/smp_util
 endef
 
 define Package/smp_util/description
-  mtk smp util to tune SMP/RPS affinity and init flowblock rules
+  mtk smp util to tune SMP/RPS affinity and netfilter offload workqueues
 endef
 
 define Build/Prepare
@@ -39,7 +39,6 @@ Build/Compile = $(Build/Compile/Default)
 define Package/smp_util/install
 	$(INSTALL_DIR) $(1)/sbin
 	$(INSTALL_DIR) $(1)/etc/init.d
-	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/net
 
 	$(INSTALL_BIN) ./files/flowtable.sh $(1)/sbin/
@@ -47,7 +46,6 @@ define Package/smp_util/install
 	$(INSTALL_BIN) ./files/smp-mt76.sh $(1)/sbin/
 	$(INSTALL_BIN) ./files/smp.sh $(1)/sbin/
 	$(INSTALL_BIN) ./files/smp.init $(1)/etc/init.d/smp
-	$(INSTALL_BIN) ./files/99-smp $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files/99-flowtable_update $(1)/etc/hotplug.d/net
 endef
 

@@ -4,7 +4,6 @@ feeds_commit=dc15e8aadeace4d739cade5d11907559b9bb1bcc
 patch_count=147
 pppq_init=target/linux/mediatek/filogic/base-files/etc/init.d/pppq-ebl
 package=package/mtk/netsys_dbg_util
-package=package/mtk/smp_util
 patch 613-netfilter-optional-tcp-window-check.patch
 patch 999-backport-01-v6.14-net-phylink-use-pcs_neg_mode-in-phylink_mac_pcs_get_state.patch
 patch 999-backport-02-v6.14--net-phylink-pass-neg_mode-into-.pcs_get_state-method.patch
