@@ -68,13 +68,20 @@ is_allowed_patch() {
 		613-netfilter-optional-tcp-window-check.patch) return 0 ;;
 		999-backport-*.patch) return 0 ;;
 		999-crypto-01-add-eip197-inside-secure-support.patch) return 0 ;;
+		# Exclude 999-crypto-03 (unbalanced local_bh_disable/enable on error goto acknowledge).
+		999-crypto-07-xfrm-backport-kernel-7.1-fix-return-value-for-async-algo.patch) return 0 ;;
 		999-net-01-*.patch|999-net-02-*.patch) return 0 ;;
+		999-dts-07-arm64-dts-mediatek-add-mt7986-pdma-interrupts.patch) return 0 ;;
+		999-dts-08-arm64-dts-mediatek-add-mt7981-pdma-interrupts.patch) return 0 ;;
 		999-dts-mt7988a-rfb-05-arm64-dts-mediatek-move-phys-to-sgmiipcs-and-usxgmiisy.patch) return 0 ;;
 		999-dts-mt7988a-rfb-09-arm64-dts-mediatek-add-PDMA-interrupts-for-RSS-and-HWLRO.patch) return 0 ;;
 		999-eth-*.patch) return 0 ;;
 		999-pcs-*.patch) return 0 ;;
 		999-phy-02-*.patch) return 0 ;;
 		999-ppe-*.patch) return 0 ;;
+		# Explicit SFP allowlist: exclude 999-sfp-03 (dev_info log spam) and
+		# 999-sfp-06 (global RTL8221B/RTL822x SGMII & soft_reset regression).
+		999-sfp-01-*.patch|999-sfp-02-*.patch|999-sfp-04-*.patch|999-sfp-05-*.patch|999-sfp-07-*.patch) return 0 ;;
 		999-tnl-*.patch) return 0 ;;
 		# Keep only 999-wed-01..09 (WED v2/v3 fixes & debugfs compatible with upstream mt76 ABI).
 		# Exclude 999-wed-10+ (MT7987 hwpath changes mtk_wed.h wpdma_tx scalar->array ABI,
