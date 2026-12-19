@@ -67,6 +67,7 @@ is_allowed_patch() {
 	case "${name}" in
 		613-netfilter-optional-tcp-window-check.patch) return 0 ;;
 		999-backport-*.patch) return 0 ;;
+		999-crypto-01-add-eip197-inside-secure-support.patch) return 0 ;;
 		999-net-01-*.patch|999-net-02-*.patch) return 0 ;;
 		999-dts-mt7988a-rfb-05-arm64-dts-mediatek-move-phys-to-sgmiipcs-and-usxgmiisy.patch) return 0 ;;
 		999-dts-mt7988a-rfb-09-arm64-dts-mediatek-add-PDMA-interrupts-for-RSS-and-HWLRO.patch) return 0 ;;
