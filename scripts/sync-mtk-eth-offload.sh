@@ -60,6 +60,10 @@ is_allowed_patch() {
 			# Local downstream eth fix patch, never overwrite or delete
 			return 1
 			;;
+		999-ppe-98-*)
+			# Local downstream virtual netdev stats patch, never overwrite or delete
+			return 1
+			;;
 		999-ppe-99-*)
 			# Local DIY dynamic PPE entries patch, never overwrite or delete
 			return 1

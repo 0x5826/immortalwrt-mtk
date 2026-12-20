@@ -1,0 +1,410 @@
+From: Dante <dante@seckv.com>
+Subject: [PATCH] netfilter: flowtable: update virtual netdev stats from hw offload counters
+
+When hardware flow offloading (such as MediaTek PPE) bypasses the Linux
+software forwarding path, virtual upper devices (bridge, PPPoE, and 802.1Q
+VLAN interfaces) no longer see per-packet RX/TX updates and report near-zero
+or distorted throughput and byte totals in /proc/net/dev and rtnetlink.
+
+Record the egress virtual device stack (bridge, PPPoE, 802.1Q VLAN) per
+tuple during nft_dev_path_info()—skipping DEV_PATH_BRIDGE for pure L2
+bridged flows so native bridge statistics semantics are preserved—and
+account hardware FLOW_CLS_STATS deltas (both periodically and once before
+flow teardown) into those virtual devices under RCU and local_bh_disable():
+
+- Bridge (IFF_EBRIDGE) and PPP (ARPHRD_PPP): accumulate into dev->tstats
+  using 64-bit u64_stats_add() (Linux 6.12 ppp_generic already uses
+  NETDEV_PCPU_STAT_TSTATS).
+- 802.1Q VLAN (is_vlan_dev): accumulate into vlan_dev_priv()->vlan_pcpu_stats.
+- Physical interfaces (Ethernet, DSA, Wi-Fi/WDMA) are strictly excluded to
+  avoid double-counting hardware MIB statistics.
+
+Also add adaptive hardware stats polling (NF_FLOW_HW_ACTIVE): active flows
+with packet deltas poll every 1s (aligned with gc_work's HZ tick) so 1s
+rate monitors such as LuCI luci-bwc render smooth real-time curves without
+3x batch spikes, while idle flows automatically fall back to the default 3s
+polling interval to preserve high-concurrency scalability.
+
+Also fix an mtk_ppe.c accounting replay bug exposed when FLOW_CLS_STATS runs
+across multiple flowtable devices (e.g. eth0 + eth1 + phy0-ap0 + phy1-ap0)
+after PPE hardware unbinds an L3 entry (e.g. on TCP FIN): previously
+mtk_flow_entry_update() folded acct->packets/bytes into entry->prev_* without
+clearing entry->hash, causing every subsequent block callback to replay the
+full entry lifetime counters (e.g. 4x inflation on teardown). Detach
+entry->hash (releasing NETSYSv3 QoS shaper refcnt if set), flush the final
+hardware MIB when the entry still matches, avoid stealing another flow's acct
+on hash eviction, and clamp against u64 underflow.
+
+--- a/include/net/netfilter/nf_flow_table.h
++++ b/include/net/netfilter/nf_flow_table.h
+@@ -110,6 +110,7 @@ enum flow_offload_xmit_type {
+ };
+ 
+ #define NF_FLOW_TABLE_ENCAP_MAX		2
++#define NF_FLOW_TABLE_VDEV_MAX		3
+ 
+ struct flow_offload_tuple {
+ 	union {
+@@ -161,6 +162,10 @@ struct flow_offload_tuple {
+ 		u32				npu_entry;
+ 		struct dst_entry		*dst;
+ 	} npu;
++	struct {
++		u32				ifidx[NF_FLOW_TABLE_VDEV_MAX];
++		u8				num;
++	} vdev;
+ };
+ 
+ struct flow_offload_tuple_rhash {
+@@ -180,6 +185,7 @@ enum nf_flow_flags {
+ 	NF_FLOW_HW_DEAD,
+ 	NF_FLOW_HW_BIDIRECTIONAL,
+ 	NF_FLOW_HW_ESTABLISHED,
++	NF_FLOW_HW_ACTIVE,
+ };
+ 
+ enum flow_offload_type {
+@@ -227,6 +232,10 @@ struct nf_flow_route {
+ 			u32			npu_entry;
+ 			struct dst_entry 	*dst;
+ 		} npu;
++		struct {
++			u32			ifidx[NF_FLOW_TABLE_VDEV_MAX];
++			u8			num;
++		} vdev;
+ 	} tuple[FLOW_OFFLOAD_DIR_MAX];
+ };
+ 
+--- a/net/netfilter/nf_flow_table_core.c
++++ b/net/netfilter/nf_flow_table_core.c
+@@ -158,6 +158,9 @@ static int flow_offload_fill_route(struc
+ 	flow_tuple->npu.npu_entry = route->tuple[dir].npu.npu_entry;
+ 	flow_tuple->npu.dst = route->tuple[dir].npu.dst;
+ 	route->tuple[dir].npu.dst = NULL;
++	for (i = 0; i < route->tuple[dir].vdev.num; i++)
++		flow_tuple->vdev.ifidx[i] = route->tuple[dir].vdev.ifidx[i];
++	flow_tuple->vdev.num = route->tuple[dir].vdev.num;
+ 
+ 	return 0;
+ }
+--- a/net/netfilter/nft_flow_offload.c
++++ b/net/netfilter/nft_flow_offload.c
+@@ -187,8 +187,26 @@ struct nft_forward_info {
+ 	u32 npu_entry;
+ 	struct dst_entry *dst;
+ 	enum flow_offload_xmit_type xmit_type;
++	u32 vdev_ifidx[NF_FLOW_TABLE_VDEV_MAX];
++	u8 num_vdevs;
++	bool is_bridging;
+ };
+ 
++static void nft_forward_info_add_vdev(struct nft_forward_info *info,
++				      const struct net_device *dev)
++{
++	u8 i;
++
++	if (!dev || info->num_vdevs >= NF_FLOW_TABLE_VDEV_MAX)
++		return;
++
++	for (i = 0; i < info->num_vdevs; i++) {
++		if (info->vdev_ifidx[i] == dev->ifindex)
++			return;
++	}
++	info->vdev_ifidx[info->num_vdevs++] = dev->ifindex;
++}
++
+ static void nft_fill_vlan_passthrough_info(const struct nft_pktinfo *pkt,
+ 					   struct nft_forward_info *info)
+ {
+@@ -259,6 +276,8 @@ static void nft_dev_path_info(const stru
+ 				info->indev = NULL;
+ 				break;
+ 			}
++			if (path->type == DEV_PATH_VLAN || path->type == DEV_PATH_PPPOE)
++				nft_forward_info_add_vdev(info, path->dev);
+ 			if (!info->outdev)
+ 				info->outdev = path->dev;
+ 			info->encap[info->num_encaps].id = path->encap.id;
+@@ -275,6 +294,8 @@ static void nft_dev_path_info(const stru
+ 				memcpy(info->h_dest, path->encap.h_dest, ETH_ALEN);
+ 			break;
+ 		case DEV_PATH_BRIDGE:
++			if (!info->is_bridging)
++				nft_forward_info_add_vdev(info, path->dev);
+ 			if (is_zero_ether_addr(info->h_source))
+ 				memcpy(info->h_source, path->dev->dev_addr, ETH_ALEN);
+ 
+@@ -349,6 +370,7 @@ static int nft_dev_forward_path(const st
+ 	struct nf_conn_qos *qos = nf_conn_qos_find(ct);
+ 	struct nft_forward_info info = {
+ 		.priority = qos ? qos->priority[dir] : pkt->skb->priority,
++		.is_bridging = nft_flow_offload_is_bridging(pkt->skb),
+ 	};
+ 	struct ethhdr *eth;
+ 	enum ip_conntrack_dir skb_dir;
+@@ -399,6 +421,9 @@ static int nft_dev_forward_path(const st
+ 	}
+ 	route->tuple[dir].npu.npu_entry = info.npu_entry;
+ 	route->tuple[dir].npu.dst = info.dst;
++	for (i = 0; i < info.num_vdevs; i++)
++		route->tuple[dir].vdev.ifidx[i] = info.vdev_ifidx[i];
++	route->tuple[dir].vdev.num = info.num_vdevs;
+ 
+ 	return 0;
+ }
+--- a/net/netfilter/nf_flow_table_offload.c
++++ b/net/netfilter/nf_flow_table_offload.c
+@@ -4,6 +4,8 @@
+ #include <linux/netfilter.h>
+ #include <linux/rhashtable.h>
+ #include <linux/netdevice.h>
++#include <linux/if_arp.h>
++#include <linux/if_vlan.h>
+ #include <linux/tc_act/tc_csum.h>
+ #include <net/flow_offload.h>
+ #include <net/netfilter/nf_flow_table.h>
+@@ -1010,15 +1012,102 @@ static void flow_offload_work_add(struct
+ 	if (err < 0)
+ 		goto out;
+ 
+ 	set_bit(IPS_HW_OFFLOAD_BIT, &offload->flow->ct->status);
++	set_bit(NF_FLOW_HW_ACTIVE, &offload->flow->flags);
+ 
+ out:
+ 	nf_flow_offload_destroy(flow_rule);
+ }
+ 
++static void flow_offload_dev_stats_add(struct net *net, u32 ifidx,
++				       u64 pkts, u64 bytes, bool tx)
++{
++	struct pcpu_sw_netstats *tstats;
++	struct net_device *dev;
++
++	dev = dev_get_by_index_rcu(net, ifidx);
++	if (!dev)
++		return;
++
++#if IS_ENABLED(CONFIG_VLAN_8021Q)
++	if (is_vlan_dev(dev)) {
++		struct vlan_pcpu_stats __percpu *vstats_pcpu;
++		struct vlan_pcpu_stats *vstats;
++
++		vstats_pcpu = vlan_dev_priv(dev)->vlan_pcpu_stats;
++		if (!vstats_pcpu)
++			return;
++
++		local_bh_disable();
++		vstats = this_cpu_ptr(vstats_pcpu);
++		u64_stats_update_begin(&vstats->syncp);
++		if (tx) {
++			u64_stats_add(&vstats->tx_packets, pkts);
++			u64_stats_add(&vstats->tx_bytes, bytes);
++		} else {
++			u64_stats_add(&vstats->rx_packets, pkts);
++			u64_stats_add(&vstats->rx_bytes, bytes);
++		}
++		u64_stats_update_end(&vstats->syncp);
++		local_bh_enable();
++		return;
++	}
++#endif
++
++	if (!netif_is_bridge_master(dev) && dev->type != ARPHRD_PPP)
++		return;
++
++	if (dev->pcpu_stat_type != NETDEV_PCPU_STAT_TSTATS || !dev->tstats)
++		return;
++
++	local_bh_disable();
++	tstats = this_cpu_ptr(dev->tstats);
++	u64_stats_update_begin(&tstats->syncp);
++	if (tx) {
++		u64_stats_add(&tstats->tx_packets, pkts);
++		u64_stats_add(&tstats->tx_bytes, bytes);
++	} else {
++		u64_stats_add(&tstats->rx_packets, pkts);
++		u64_stats_add(&tstats->rx_bytes, bytes);
++	}
++	u64_stats_update_end(&tstats->syncp);
++	local_bh_enable();
++}
++
++static void flow_offload_update_vdev_stats(struct flow_offload_work *offload,
++					   enum flow_offload_tuple_dir dir,
++					   const struct flow_stats *stats)
++{
++	struct net *net = read_pnet(&offload->flowtable->net);
++	const struct flow_offload_tuple *out_tuple;
++	const struct flow_offload_tuple *in_tuple;
++	u8 i;
++
++	if (!stats->pkts)
++		return;
++
++	out_tuple = &offload->flow->tuplehash[dir].tuple;
++	in_tuple = &offload->flow->tuplehash[!dir].tuple;
++	if (!out_tuple->vdev.num && !in_tuple->vdev.num)
++		return;
++
++	rcu_read_lock();
++	for (i = 0; i < in_tuple->vdev.num; i++)
++		flow_offload_dev_stats_add(net, in_tuple->vdev.ifidx[i],
++					   stats->pkts, stats->bytes, false);
++	for (i = 0; i < out_tuple->vdev.num; i++)
++		flow_offload_dev_stats_add(net, out_tuple->vdev.ifidx[i],
++					   stats->pkts, stats->bytes, true);
++	rcu_read_unlock();
++}
++
++static void flow_offload_stats_update(struct flow_offload_work *offload,
++				      bool update_timeout);
++
+ static void flow_offload_work_del(struct flow_offload_work *offload)
+ {
+ 	clear_bit(IPS_HW_OFFLOAD_BIT, &offload->flow->ct->status);
++	flow_offload_stats_update(offload, false);
+ 	flow_offload_tuple_del(offload, FLOW_OFFLOAD_DIR_ORIGINAL);
+ 	if (test_bit(NF_FLOW_HW_BIDIRECTIONAL, &offload->flow->flags))
+ 		flow_offload_tuple_del(offload, FLOW_OFFLOAD_DIR_REPLY);
+@@ -1035,7 +1107,8 @@ static void flow_offload_tuple_stats(str
+ 			      &offload->flowtable->flow_block.cb_list);
+ }
+ 
+-static void flow_offload_work_stats(struct flow_offload_work *offload)
++static void flow_offload_stats_update(struct flow_offload_work *offload,
++				      bool update_timeout)
+ {
+ 	struct flow_stats stats[FLOW_OFFLOAD_DIR_MAX] = {};
+ 	u64 lastused;
+@@ -1045,9 +1118,11 @@ static void flow_offload_work_stats(stru
+ 		flow_offload_tuple_stats(offload, FLOW_OFFLOAD_DIR_REPLY,
+ 					 &stats[1]);
+ 
+-	lastused = max_t(u64, stats[0].lastused, stats[1].lastused);
+-	offload->flow->timeout = max_t(u64, offload->flow->timeout,
+-				       lastused + flow_offload_get_timeout(offload->flow));
++	if (update_timeout) {
++		lastused = max_t(u64, stats[0].lastused, stats[1].lastused);
++		offload->flow->timeout = max_t(u64, offload->flow->timeout,
++					       lastused + flow_offload_get_timeout(offload->flow));
++	}
+ 
+ 	if (offload->flowtable->flags & NF_FLOWTABLE_COUNTER) {
+ 		if (stats[0].pkts)
+@@ -1059,6 +1134,22 @@ static void flow_offload_work_stats(stru
+ 				       FLOW_OFFLOAD_DIR_REPLY,
+ 				       stats[1].pkts, stats[1].bytes);
+ 	}
++
++	flow_offload_update_vdev_stats(offload, FLOW_OFFLOAD_DIR_ORIGINAL, &stats[0]);
++	if (test_bit(NF_FLOW_HW_BIDIRECTIONAL, &offload->flow->flags))
++		flow_offload_update_vdev_stats(offload, FLOW_OFFLOAD_DIR_REPLY, &stats[1]);
++
++	if (update_timeout) {
++		if (stats[0].pkts || stats[1].pkts)
++			set_bit(NF_FLOW_HW_ACTIVE, &offload->flow->flags);
++		else
++			clear_bit(NF_FLOW_HW_ACTIVE, &offload->flow->flags);
++	}
++}
++
++static void flow_offload_work_stats(struct flow_offload_work *offload)
++{
++	flow_offload_stats_update(offload, true);
+ }
+ 
+ static void flow_offload_work_handler(struct work_struct *work)
+@@ -1159,10 +1255,15 @@ void nf_flow_offload_stats(struct nf_flo
+ 			   struct flow_offload *flow)
+ {
+ 	struct flow_offload_work *offload;
+-	__s32 delta;
++	unsigned long timeout = flow_offload_get_timeout(flow);
++	__s32 delta, threshold;
+ 
+ 	delta = nf_flow_timeout_delta(flow->timeout);
+-	if ((delta >= (9 * flow_offload_get_timeout(flow)) / 10))
++	if (test_bit(NF_FLOW_HW_ACTIVE, &flow->flags) && timeout > HZ)
++		threshold = timeout - HZ / 2;
++	else
++		threshold = (9 * timeout) / 10;
++	if (delta >= threshold)
+ 		return;
+ 
+ 	offload = nf_flow_offload_work_alloc(flowtable, flow, FLOW_CLS_STATS);
+--- a/drivers/net/ethernet/mediatek/mtk_ppe.c
++++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
+@@ -890,6 +890,7 @@ mtk_flow_entry_update(struct mtk_ppe *pp
+ 	struct mtk_foe_entry foe = {};
+ 	struct mtk_foe_entry *hwe;
+ 	u16 hash = entry->hash;
++	bool match;
+ 	bool ret = false;
+ 	int len;
+ 
+@@ -900,13 +901,34 @@ mtk_flow_entry_update(struct mtk_ppe *pp
+ 	len = mtk_flow_entry_match_len(ppe->eth, &entry->data);
+ 	memcpy(&foe, hwe, len);
+ 
+-	if (!mtk_flow_entry_match(ppe->eth, entry, &foe, len) ||
++	match = mtk_flow_entry_match(ppe->eth, entry, &foe, len);
++	if (!match ||
+ 	    FIELD_GET(MTK_FOE_IB1_STATE, foe.ib1) != MTK_FOE_STATE_BIND) {
+-		acct = mtk_ppe_acct_data(ppe, hash);
+-		if (acct) {
+-			entry->prev_packets += acct->packets;
+-			entry->prev_bytes += acct->bytes;
++		if (match) {
++			acct = mtk_ppe_mib_entry_read(ppe, hash);
++			if (acct) {
++				entry->prev_packets += acct->packets;
++				entry->prev_bytes += acct->bytes;
++			}
++		} else {
++			acct = NULL;
+ 		}
++		if (entry->type != MTK_FLOW_TYPE_L2_SUBFLOW) {
++			if (mtk_is_netsys_v3_or_greater(ppe->eth) &&
++			    ppe->eth->qos_toggle == 3) {
++				u32 *ib2 = mtk_foe_entry_ib2(ppe->eth, &entry->data);
++
++				if (*ib2 & MTK_FOE_IB2_PSE_QOS_V2) {
++					int queue = mtk_foe_entry_get_queue(ppe->eth,
++									    &entry->data);
++
++					spin_lock(&ppe->eth->qdma_shaper.lock);
++					mtk_shaper_update_refcnt(ppe->eth, queue, false);
++					spin_unlock(&ppe->eth->qdma_shaper.lock);
++				}
++			}
++			entry->hash = 0xffff;
++		}
+ 
+ 		goto out;
+ 	}
+@@ -958,6 +981,9 @@ mtk_flow_entry_update_l2(struct mtk_ppe
+ void mtk_foe_entry_get_stats(struct mtk_ppe *ppe, struct mtk_flow_entry *entry,
+ 			     int *idle)
+ {
++	u64 old_packets = entry->packets;
++	u64 old_bytes = entry->bytes;
++
+ 	entry->packets = entry->prev_packets;
+ 	entry->bytes = entry->prev_bytes;
+ 
+@@ -968,6 +994,15 @@ void mtk_foe_entry_get_stats(struct mtk_
+ 	else
+ 		mtk_flow_entry_update(ppe, entry, &entry->packets, &entry->bytes);
+ 
++	if (entry->packets < old_packets) {
++		entry->prev_packets = max(entry->prev_packets, old_packets);
++		entry->packets = old_packets;
++	}
++	if (entry->bytes < old_bytes) {
++		entry->prev_bytes = max(entry->prev_bytes, old_bytes);
++		entry->bytes = old_bytes;
++	}
++
+ 	*idle = __mtk_foe_entry_idle_time(ppe, entry->data.ib1);
+ 
+ 	spin_unlock_bh(&ppe_lock);
