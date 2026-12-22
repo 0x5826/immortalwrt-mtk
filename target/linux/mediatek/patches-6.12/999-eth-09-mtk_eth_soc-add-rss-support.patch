@@ -1,10 +1,11 @@
 ---
-[v6] net: ethernet: mtk_eth_soc: add RSS support
+[v7] net: ethernet: mtk_eth_soc: add RSS support
 
 Implement Receive Side Scaling (RSS) hardware offload support. This patch adds
 RSS configuration, hash key programming, and multi-queue distribution to improve
 receive performance by distributing packets across multiple CPU cores.
 ---
+v7: Fix RSS configuration update sequence.
 v6: Fix concurrent access to RX statistics and DIM state.
 v5: Fix XDP statistics corruption with RSS.
 v4: Change ethtool RX ring count query path.
@@ -256,7 +257,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	u32 reg_val;
  
  	reg_val = mtk_r32(eth, MTK_LRO_CTRL_DW2_CFG(idx));
-@@ -3429,6 +3404,111 @@ static int mtk_hwlro_get_fdir_all(struct
+@@ -3429,6 +3404,131 @@ static int mtk_hwlro_get_fdir_all(struct
  	return 0;
  }
  
@@ -269,6 +270,33 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
 +		val |= (rss_params->indirection_table[i] << (2 * (i % 16)));
 +
 +	return val;
++}
++
++static int mtk_rss_pause(struct mtk_eth *eth)
++{
++	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
++	int err;
++	u32 val;
++
++	mtk_m32(eth, MTK_RSS_CFG_REQ, MTK_RSS_CFG_REQ,
++		reg_map->pdma.rss_glo_cfg);
++
++	err = read_poll_timeout(mtk_r32, val, val & MTK_RSS_CFG_RDY, 10,
++				MTK_RSS_CFG_TIMEOUT_US, false, eth,
++				reg_map->pdma.rss_glo_cfg);
++	if (err) {
++		dev_warn(eth->dev, "RSS pause timeout\n");
++		mtk_m32(eth, MTK_RSS_CFG_REQ, 0, reg_map->pdma.rss_glo_cfg);
++	}
++
++	return err;
++}
++
++static void mtk_rss_resume(struct mtk_eth *eth)
++{
++	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
++
++	mtk_m32(eth, MTK_RSS_CFG_REQ, 0, reg_map->pdma.rss_glo_cfg);
 +}
 +
 +static int mtk_rss_init(struct mtk_eth *eth)
@@ -308,6 +336,9 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
 +		mtk_w32(eth, val, reg_map->pdma.lro_ctrl_dw0);
 +	}
 +
++	/* Pause */
++	mtk_rss_pause(eth);
++
 +	/* Hash Type */
 +	val = mtk_r32(eth, reg_map->pdma.rss_glo_cfg);
 +	val |= MTK_RSS_IPV4_STATIC_HASH;
@@ -323,17 +354,12 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
 +		mtk_w32(eth, mtk_rss_indr_table(rss_params, i),
 +			MTK_RSS_INDR_TABLE_DW(i));
 +
-+	/* Pause */
-+	val |= MTK_RSS_CFG_REQ;
-+	mtk_w32(eth, val, reg_map->pdma.rss_glo_cfg);
-+
 +	/* Enable RSS */
 +	val |= MTK_RSS_EN;
 +	mtk_w32(eth, val, reg_map->pdma.rss_glo_cfg);
 +
 +	/* Release pause */
-+	val &= ~(MTK_RSS_CFG_REQ);
-+	mtk_w32(eth, val, reg_map->pdma.rss_glo_cfg);
++	mtk_rss_resume(eth);
 +
 +	/* Set perRSS GRP INT */
 +	mtk_m32(eth, MTK_RX_DONE_INT(MTK_RSS_RING(1)),
@@ -349,26 +375,21 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
 +static void mtk_rss_uninit(struct mtk_eth *eth)
 +{
 +	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
-+	u32 val;
 +
 +	/* Pause */
-+	val = mtk_r32(eth, reg_map->pdma.rss_glo_cfg);
-+	val |= MTK_RSS_CFG_REQ;
-+	mtk_w32(eth, val, reg_map->pdma.rss_glo_cfg);
++	mtk_rss_pause(eth);
 +
-+	/* Disable RSS */
-+	val &= ~(MTK_RSS_EN);
-+	mtk_w32(eth, val, reg_map->pdma.rss_glo_cfg);
++	/* Disable RSS even if the pause timed out */
++	mtk_m32(eth, MTK_RSS_EN, 0, reg_map->pdma.rss_glo_cfg);
 +
 +	/* Release pause */
-+	val &= ~(MTK_RSS_CFG_REQ);
-+	mtk_w32(eth, val, reg_map->pdma.rss_glo_cfg);
++	mtk_rss_resume(eth);
 +}
 +
  static netdev_features_t mtk_fix_features(struct net_device *dev,
  					  netdev_features_t features)
  {
-@@ -3519,6 +3599,17 @@ static int mtk_dma_init(struct mtk_eth *
+@@ -3519,6 +3619,17 @@ static int mtk_dma_init(struct mtk_eth *
  			return err;
  	}
  
@@ -386,7 +407,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	if (MTK_HAS_CAPS(eth->soc->caps, MTK_QDMA)) {
  		/* Enable random early drop and set drop threshold
  		 * automatically
-@@ -3564,6 +3655,13 @@ static void mtk_dma_free(struct mtk_eth
+@@ -3564,6 +3675,13 @@ static void mtk_dma_free(struct mtk_eth
  			mtk_rx_clean(eth, &eth->rx_ring[i], false);
  	}
  
@@ -400,7 +421,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	for (i = 0; i < DIV_ROUND_UP(soc->tx.fq_dma_size, MTK_FQ_DMA_LENGTH); i++) {
  		kfree(eth->scratch_head[i]);
  		eth->scratch_head[i] = NULL;
-@@ -3619,6 +3717,11 @@ static int mtk_get_irqs(struct platform_
+@@ -3619,6 +3737,11 @@ static int mtk_get_irqs(struct platform_
  	if (!MTK_HAS_CAPS(eth->soc->caps, MTK_SHARED_INT))
  		dev_warn(&pdev->dev, "legacy DT: missing interrupt-names.");
  
@@ -412,7 +433,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	/* legacy way:
  	 * On MTK_SHARED_INT SoCs (MT7621 + MT7628) the first IRQ is taken
  	 * from devicetree and used for both RX and TX - it is shared.
-@@ -3627,11 +3730,14 @@ static int mtk_get_irqs(struct platform_
+@@ -3627,11 +3750,14 @@ static int mtk_get_irqs(struct platform_
  	 */
  	for (i = 0; i < MTK_FE_IRQ_NUM; i++) {
  		if (MTK_HAS_CAPS(eth->soc->caps, MTK_SHARED_INT) && i > 0)
@@ -430,7 +451,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  			dev_err(&pdev->dev, "no IRQ%d resource found\n", i);
  			return -ENXIO;
  		}
-@@ -3640,14 +3746,22 @@ static int mtk_get_irqs(struct platform_
+@@ -3640,14 +3766,22 @@ static int mtk_get_irqs(struct platform_
  	return 0;
  }
  
@@ -460,7 +481,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	}
  
  	return IRQ_HANDLED;
-@@ -3672,10 +3786,10 @@ static irqreturn_t mtk_handle_irq(int ir
+@@ -3672,10 +3806,10 @@ static irqreturn_t mtk_handle_irq(int ir
  	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
  
  	if (mtk_r32(eth, reg_map->pdma.irq_mask) &
@@ -474,7 +495,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	}
  	if (mtk_r32(eth, reg_map->tx_irq_mask) & MTK_TX_DONE_INT) {
  		if (mtk_r32(eth, reg_map->tx_irq_status) & MTK_TX_DONE_INT)
-@@ -3692,10 +3806,10 @@ static void mtk_poll_controller(struct n
+@@ -3692,10 +3826,10 @@ static void mtk_poll_controller(struct n
  	struct mtk_eth *eth = mac->hw;
  
  	mtk_tx_irq_disable(eth, MTK_TX_DONE_INT);
@@ -488,7 +509,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  }
  #endif
  
-@@ -3884,9 +3998,17 @@ static int mtk_open(struct net_device *d
+@@ -3884,9 +4018,17 @@ static int mtk_open(struct net_device *d
  			mtk_ppe_update_mtu(eth->ppe[i], mtu);
  
  		napi_enable(&eth->tx_napi);
@@ -508,7 +529,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  		refcount_set(&eth->dma_refcnt, 1);
  	} else {
  		refcount_inc(&eth->dma_refcnt);
-@@ -3971,9 +4093,16 @@ static int mtk_stop(struct net_device *d
+@@ -3971,9 +4113,16 @@ static int mtk_stop(struct net_device *d
  		mtk_gdm_config(eth, i, MTK_GDMA_DROP_ALL);
  
  	mtk_tx_irq_disable(eth, MTK_TX_DONE_INT);
@@ -527,7 +548,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  
  	cancel_work_sync(&eth->rx_dim.work);
  	cancel_work_sync(&eth->tx_dim.work);
-@@ -4093,9 +4222,7 @@ static void mtk_dim_rx(struct work_struc
+@@ -4093,9 +4242,7 @@ static void mtk_dim_rx(struct work_struc
  						dim->profile_ix);
  	spin_lock_bh(&eth->dim_lock);
  
@@ -538,7 +559,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  
  	cur = min_t(u32, DIV_ROUND_UP(cur_profile.usec, 20), MTK_PDMA_DELAY_PTIME_MASK);
  	val |= cur << MTK_PDMA_DELAY_RX_PTIME_SHIFT;
-@@ -4103,9 +4230,19 @@ static void mtk_dim_rx(struct work_struc
+@@ -4103,9 +4250,19 @@ static void mtk_dim_rx(struct work_struc
  	cur = min_t(u32, cur_profile.pkts, MTK_PDMA_DELAY_PINT_MASK);
  	val |= cur << MTK_PDMA_DELAY_RX_PINT_SHIFT;
  
@@ -560,7 +581,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  
  	spin_unlock_bh(&eth->dim_lock);
  
-@@ -4124,9 +4261,7 @@ static void mtk_dim_tx(struct work_struc
+@@ -4124,9 +4281,7 @@ static void mtk_dim_tx(struct work_struc
  						dim->profile_ix);
  	spin_lock_bh(&eth->dim_lock);
  
@@ -571,7 +592,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  
  	cur = min_t(u32, DIV_ROUND_UP(cur_profile.usec, 20), MTK_PDMA_DELAY_PTIME_MASK);
  	val |= cur << MTK_PDMA_DELAY_TX_PTIME_SHIFT;
-@@ -4134,9 +4269,16 @@ static void mtk_dim_tx(struct work_struc
+@@ -4134,9 +4289,16 @@ static void mtk_dim_tx(struct work_struc
  	cur = min_t(u32, cur_profile.pkts, MTK_PDMA_DELAY_PINT_MASK);
  	val |= cur << MTK_PDMA_DELAY_TX_PINT_SHIFT;
  
@@ -590,7 +611,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  
  	spin_unlock_bh(&eth->dim_lock);
  
-@@ -4445,6 +4587,33 @@ out:
+@@ -4445,6 +4607,33 @@ out:
  			      MTK_DMA_MONITOR_TIMEOUT);
  }
  
@@ -624,7 +645,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  static int mtk_hw_init(struct mtk_eth *eth, bool reset)
  {
  	u32 dma_mask = ETHSYS_DMA_AG_MAP_PDMA | ETHSYS_DMA_AG_MAP_QDMA |
-@@ -4563,11 +4732,16 @@ static int mtk_hw_init(struct mtk_eth *e
+@@ -4563,11 +4752,16 @@ static int mtk_hw_init(struct mtk_eth *e
  	mtk_rx_irq_disable(eth, ~0);
  
  	/* FE int grouping */
@@ -645,7 +666,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  
  	if (mtk_is_netsys_v3_or_greater(eth)) {
  		/* PSE dummy page mechanism */
-@@ -4825,6 +4999,19 @@ static void mtk_pending_work(struct work
+@@ -4825,6 +5019,19 @@ static void mtk_pending_work(struct work
  	rtnl_unlock();
  }
  
@@ -665,7 +686,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  static int mtk_free_dev(struct mtk_eth *eth)
  {
  	int i;
-@@ -5030,18 +5217,23 @@ static void mtk_get_ethtool_stats(struct
+@@ -5030,18 +5237,23 @@ static void mtk_get_ethtool_stats(struct
  	} while (u64_stats_fetch_retry(&hwstats->syncp, start));
  }
  
@@ -695,7 +716,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	case ETHTOOL_GRXCLSRLCNT:
  		if (dev->hw_features & NETIF_F_LRO) {
  			struct mtk_mac *mac = netdev_priv(dev);
-@@ -5155,6 +5347,88 @@ static int mtk_set_eee(struct net_device
+@@ -5155,6 +5367,99 @@ static int mtk_set_eee(struct net_device
  	return 0;
  }
  
@@ -753,7 +774,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
 +	struct mtk_eth *eth = mac->hw;
 +	struct mtk_rss_params *rss_params = &eth->rss_params;
 +	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
-+	int i;
++	int err, i;
 +
 +	if (!MTK_HAS_CAPS(eth->soc->caps, MTK_RSS))
 +		return -EOPNOTSUPP;
@@ -761,6 +782,14 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
 +	if (rxfh->hfunc != ETH_RSS_HASH_NO_CHANGE &&
 +	    rxfh->hfunc != ETH_RSS_HASH_TOP)
 +		return -EOPNOTSUPP;
++
++	if (!rxfh->key && !rxfh->indir)
++		return 0;
++
++	/* Pause */
++	err = mtk_rss_pause(eth);
++	if (err)
++		return err;
 +
 +	if (rxfh->key) {
 +		memcpy(rss_params->hash_key, rxfh->key,
@@ -778,13 +807,16 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
 +				MTK_RSS_INDR_TABLE_DW(i));
 +	}
 +
++	/* Release pause */
++	mtk_rss_resume(eth);
++
 +	return 0;
 +}
 +
  static u16 mtk_select_queue(struct net_device *dev, struct sk_buff *skb,
  			    struct net_device *sb_dev)
  {
-@@ -5185,8 +5459,13 @@ static const struct ethtool_ops mtk_etht
+@@ -5185,8 +5490,13 @@ static const struct ethtool_ops mtk_etht
  	.get_ethtool_stats	= mtk_get_ethtool_stats,
  	.get_pauseparam		= mtk_get_pauseparam,
  	.set_pauseparam		= mtk_set_pauseparam,
@@ -798,7 +830,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	.get_eee		= mtk_get_eee,
  	.set_eee		= mtk_set_eee,
  };
-@@ -5624,7 +5903,7 @@ static int mtk_add_mac(struct mtk_eth *e
+@@ -5624,7 +5934,7 @@ static int mtk_add_mac(struct mtk_eth *e
  	eth->netdev[id]->features |= eth->soc->hw_features;
  	eth->netdev[id]->ethtool_ops = &mtk_ethtool_ops;
  
@@ -807,7 +839,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	eth->netdev[id]->dev.of_node = np;
  
  	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7628))
-@@ -5955,23 +6234,47 @@ static int mtk_probe(struct platform_dev
+@@ -5955,23 +6265,47 @@ static int mtk_probe(struct platform_dev
  			goto err_deinit_hw;
  	}
  
@@ -862,7 +894,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  
  	/* No MT7628/88 support yet */
  	if (!MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7628)) {
-@@ -6034,10 +6337,15 @@ static int mtk_probe(struct platform_dev
+@@ -6034,10 +6368,15 @@ static int mtk_probe(struct platform_dev
  		dev_err(eth->dev, "failed to allocated dummy device\n");
  		goto err_unreg_netdev;
  	}
@@ -880,7 +912,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  
  	for (i = 0; i < MTK_MAX_DEVS; i++) {
  		if (!eth->netdev[i])
-@@ -6050,7 +6358,7 @@ static int mtk_probe(struct platform_dev
+@@ -6050,7 +6389,7 @@ static int mtk_probe(struct platform_dev
  		} else
  			netif_info(eth, probe, eth->netdev[i],
  				   "mediatek frame engine at 0x%08lx, irq %d\n",
@@ -889,7 +921,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	}
  
  	platform_set_drvdata(pdev, eth);
-@@ -6068,8 +6376,7 @@ err_deinit_ppe:
+@@ -6068,8 +6407,7 @@ err_deinit_ppe:
  	 */
  	cancel_work_sync(&eth->pending_work);
  	if (eth->dummy_dev) {
@@ -899,7 +931,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  		free_netdev(eth->dummy_dev);
  	}
  	mtk_ppe_deinit(eth);
-@@ -6110,8 +6417,7 @@ static void mtk_remove(struct platform_d
+@@ -6110,8 +6448,7 @@ static void mtk_remove(struct platform_d
  	mtk_wed_exit();
  	mtk_hw_deinit(eth);
  
@@ -909,7 +941,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	mtk_cleanup(eth);
  	free_netdev(eth->dummy_dev);
  	mtk_mdio_cleanup(eth);
-@@ -6128,6 +6434,7 @@ static const struct mtk_soc_data mt2701_
+@@ -6128,6 +6465,7 @@ static const struct mtk_soc_data mt2701_
  	.required_clks = MT7623_CLKS_BITMAP,
  	.required_pctl = true,
  	.version = 1,
@@ -917,7 +949,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	.tx = {
  		DESC_SIZE(struct mtk_tx_dma),
  		.dma_max_len = MTK_TX_DMA_BUF_LEN,
-@@ -6137,7 +6444,6 @@ static const struct mtk_soc_data mt2701_
+@@ -6137,7 +6475,6 @@ static const struct mtk_soc_data mt2701_
  	},
  	.rx = {
  		DESC_SIZE(struct mtk_rx_dma),
@@ -925,7 +957,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  		.dma_l4_valid = RX_DMA_L4_VALID,
  		.dma_size = MTK_DMA_SIZE(512),
  		.dma_max_len = MTK_TX_DMA_BUF_LEN,
-@@ -6156,6 +6462,7 @@ static const struct mtk_soc_data mt7621_
+@@ -6156,6 +6493,7 @@ static const struct mtk_soc_data mt7621_
  	.ppe_num = 1,
  	.hash_offset = 2,
  	.foe_entry_size = MTK_FOE_ENTRY_V1_SIZE,
@@ -933,7 +965,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	.tx = {
  		DESC_SIZE(struct mtk_tx_dma),
  		.dma_max_len = MTK_TX_DMA_BUF_LEN,
-@@ -6165,7 +6472,6 @@ static const struct mtk_soc_data mt7621_
+@@ -6165,7 +6503,6 @@ static const struct mtk_soc_data mt7621_
  	},
  	.rx = {
  		DESC_SIZE(struct mtk_rx_dma),
@@ -941,7 +973,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  		.dma_l4_valid = RX_DMA_L4_VALID,
  		.dma_size = MTK_DMA_SIZE(512),
  		.dma_max_len = MTK_TX_DMA_BUF_LEN,
-@@ -6186,6 +6492,7 @@ static const struct mtk_soc_data mt7622_
+@@ -6186,6 +6523,7 @@ static const struct mtk_soc_data mt7622_
  	.hash_offset = 2,
  	.has_accounting = true,
  	.foe_entry_size = MTK_FOE_ENTRY_V1_SIZE,
@@ -949,7 +981,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	.tx = {
  		DESC_SIZE(struct mtk_tx_dma),
  		.dma_max_len = MTK_TX_DMA_BUF_LEN,
-@@ -6195,7 +6502,6 @@ static const struct mtk_soc_data mt7622_
+@@ -6195,7 +6533,6 @@ static const struct mtk_soc_data mt7622_
  	},
  	.rx = {
  		DESC_SIZE(struct mtk_rx_dma),
@@ -957,7 +989,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  		.dma_l4_valid = RX_DMA_L4_VALID,
  		.dma_size = MTK_DMA_SIZE(512),
  		.dma_max_len = MTK_TX_DMA_BUF_LEN,
-@@ -6215,6 +6521,7 @@ static const struct mtk_soc_data mt7623_
+@@ -6215,6 +6552,7 @@ static const struct mtk_soc_data mt7623_
  	.hash_offset = 2,
  	.foe_entry_size = MTK_FOE_ENTRY_V1_SIZE,
  	.disable_pll_modes = true,
@@ -965,7 +997,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	.tx = {
  		DESC_SIZE(struct mtk_tx_dma),
  		.dma_max_len = MTK_TX_DMA_BUF_LEN,
-@@ -6224,7 +6531,6 @@ static const struct mtk_soc_data mt7623_
+@@ -6224,7 +6562,6 @@ static const struct mtk_soc_data mt7623_
  	},
  	.rx = {
  		DESC_SIZE(struct mtk_rx_dma),
@@ -973,7 +1005,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  		.dma_l4_valid = RX_DMA_L4_VALID,
  		.dma_size = MTK_DMA_SIZE(512),
  		.dma_max_len = MTK_TX_DMA_BUF_LEN,
-@@ -6241,6 +6547,7 @@ static const struct mtk_soc_data mt7629_
+@@ -6241,6 +6578,7 @@ static const struct mtk_soc_data mt7629_
  	.required_pctl = false,
  	.has_accounting = true,
  	.version = 1,
@@ -981,7 +1013,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	.tx = {
  		DESC_SIZE(struct mtk_tx_dma),
  		.dma_max_len = MTK_TX_DMA_BUF_LEN,
-@@ -6250,7 +6557,6 @@ static const struct mtk_soc_data mt7629_
+@@ -6250,7 +6588,6 @@ static const struct mtk_soc_data mt7629_
  	},
  	.rx = {
  		DESC_SIZE(struct mtk_rx_dma),
@@ -989,7 +1021,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  		.dma_l4_valid = RX_DMA_L4_VALID,
  		.dma_size = MTK_DMA_SIZE(512),
  		.dma_max_len = MTK_TX_DMA_BUF_LEN,
-@@ -6271,6 +6577,7 @@ static const struct mtk_soc_data mt7981_
+@@ -6271,6 +6608,7 @@ static const struct mtk_soc_data mt7981_
  	.hash_offset = 4,
  	.has_accounting = true,
  	.foe_entry_size = MTK_FOE_ENTRY_V2_SIZE,
@@ -997,7 +1029,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	.tx = {
  		DESC_SIZE(struct mtk_tx_dma_v2),
  		.dma_max_len = MTK_TX_DMA_BUF_LEN_V2,
-@@ -6280,7 +6587,6 @@ static const struct mtk_soc_data mt7981_
+@@ -6280,7 +6618,6 @@ static const struct mtk_soc_data mt7981_
  	},
  	.rx = {
  		DESC_SIZE(struct mtk_rx_dma),
@@ -1005,7 +1037,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  		.dma_l4_valid = RX_DMA_L4_VALID_V2,
  		.dma_max_len = MTK_TX_DMA_BUF_LEN,
  		.dma_len_offset = 16,
-@@ -6301,6 +6607,7 @@ static const struct mtk_soc_data mt7986_
+@@ -6301,6 +6638,7 @@ static const struct mtk_soc_data mt7986_
  	.hash_offset = 4,
  	.has_accounting = true,
  	.foe_entry_size = MTK_FOE_ENTRY_V2_SIZE,
@@ -1013,7 +1045,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	.tx = {
  		DESC_SIZE(struct mtk_tx_dma_v2),
  		.dma_max_len = MTK_TX_DMA_BUF_LEN_V2,
-@@ -6310,7 +6617,6 @@ static const struct mtk_soc_data mt7986_
+@@ -6310,7 +6648,6 @@ static const struct mtk_soc_data mt7986_
  	},
  	.rx = {
  		DESC_SIZE(struct mtk_rx_dma),
@@ -1021,7 +1053,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  		.dma_l4_valid = RX_DMA_L4_VALID_V2,
  		.dma_max_len = MTK_TX_DMA_BUF_LEN,
  		.dma_len_offset = 16,
-@@ -6331,6 +6637,7 @@ static const struct mtk_soc_data mt7987_
+@@ -6331,6 +6668,7 @@ static const struct mtk_soc_data mt7987_
  	.hash_offset = 4,
  	.has_accounting = true,
  	.foe_entry_size = MTK_FOE_ENTRY_V3_SIZE,
@@ -1029,7 +1061,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	.tx = {
  		DESC_SIZE(struct mtk_tx_dma_v2),
  		.dma_max_len = MTK_TX_DMA_BUF_LEN_V2,
-@@ -6340,7 +6647,6 @@ static const struct mtk_soc_data mt7987_
+@@ -6340,7 +6678,6 @@ static const struct mtk_soc_data mt7987_
  	},
  	.rx = {
  		DESC_SIZE(struct mtk_rx_dma_v2),
@@ -1037,7 +1069,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  		.dma_l4_valid = RX_DMA_L4_VALID_V2,
  		.dma_max_len = MTK_TX_DMA_BUF_LEN_V2,
  		.dma_len_offset = 8,
-@@ -6361,6 +6667,7 @@ static const struct mtk_soc_data mt7988_
+@@ -6361,6 +6698,7 @@ static const struct mtk_soc_data mt7988_
  	.hash_offset = 4,
  	.has_accounting = true,
  	.foe_entry_size = MTK_FOE_ENTRY_V3_SIZE,
@@ -1045,7 +1077,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	.tx = {
  		DESC_SIZE(struct mtk_tx_dma_v2),
  		.dma_max_len = MTK_TX_DMA_BUF_LEN_V2,
-@@ -6370,7 +6677,6 @@ static const struct mtk_soc_data mt7988_
+@@ -6370,7 +6708,6 @@ static const struct mtk_soc_data mt7988_
  	},
  	.rx = {
  		DESC_SIZE(struct mtk_rx_dma_v2),
@@ -1053,7 +1085,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  		.dma_l4_valid = RX_DMA_L4_VALID_V2,
  		.dma_max_len = MTK_TX_DMA_BUF_LEN_V2,
  		.dma_len_offset = 8,
-@@ -6385,6 +6691,7 @@ static const struct mtk_soc_data rt5350_
+@@ -6385,6 +6722,7 @@ static const struct mtk_soc_data rt5350_
  	.required_clks = MT7628_CLKS_BITMAP,
  	.required_pctl = false,
  	.version = 1,
@@ -1061,7 +1093,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	.tx = {
  		DESC_SIZE(struct mtk_tx_dma),
  		.dma_max_len = MTK_TX_DMA_BUF_LEN,
-@@ -6393,7 +6700,6 @@ static const struct mtk_soc_data rt5350_
+@@ -6393,7 +6731,6 @@ static const struct mtk_soc_data rt5350_
  	},
  	.rx = {
  		DESC_SIZE(struct mtk_rx_dma),
@@ -1071,16 +1103,17 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  		.dma_len_offset = 16,
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-@@ -79,6 +79,8 @@
+@@ -79,6 +79,9 @@
  #define	MTK_HW_LRO_BW_THRE		3000
  #define	MTK_HW_LRO_REPLACE_DELTA	1000
  #define	MTK_HW_LRO_SDL_REMAIN_ROOM	1522
 +#define MTK_RSS_HASH_KEYSIZE		40
 +#define MTK_RSS_MAX_INDIRECTION_TABLE	128
++#define MTK_RSS_CFG_TIMEOUT_US		1000
  
  /* Frame Engine Global Configuration */
  #define MTK_FE_GLO_CFG(x)	(((x) == MTK_GMAC3_ID) ? 0x24 : 0x00)
-@@ -100,6 +102,8 @@
+@@ -100,6 +103,8 @@
  #define MTK_GDM1_AF		BIT(28)
  #define MTK_GDM2_AF		BIT(29)
  
@@ -1089,7 +1122,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  /* Frame Engine Interrupt Grouping Register */
  #define MTK_FE_INT_GRP		0x20
  
-@@ -179,7 +183,12 @@
+@@ -179,7 +184,12 @@
  
  /* PDMA HW LRO Control Registers */
  #define MTK_PDMA_LRO_CTRL_DW0	0x980
@@ -1102,7 +1135,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  #define MTK_L3_CKS_UPD_EN		BIT(7)
  #define MTK_L3_CKS_UPD_EN_V2		BIT(19)
  #define MTK_LRO_ALT_PKT_CNT_MODE	BIT(21)
-@@ -198,6 +207,19 @@
+@@ -198,6 +208,20 @@
  #define MTK_MULTI_EN		BIT(10)
  #define MTK_PDMA_SIZE_8DWORDS	(1 << 4)
  
@@ -1112,6 +1145,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
 +#define MTK_RSS_RING(x)			(x)
 +#define MTK_RSS_EN			BIT(0)
 +#define MTK_RSS_CFG_REQ			BIT(2)
++#define MTK_RSS_CFG_RDY			BIT(3)
 +#define MTK_RSS_IPV6_STATIC_HASH	(0x7 << 8)
 +#define MTK_RSS_IPV4_STATIC_HASH	(0x7 << 12)
 +#define MTK_RSS_HASH_KEY_DW(x)		(reg_map->pdma.rss_glo_cfg + 0x20 +	\
@@ -1122,7 +1156,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  /* PDMA Global Configuration Register */
  #define MTK_PDMA_LRO_SDL	0x3000
  #define MTK_RX_CFG_SDL_OFFSET	16
-@@ -209,6 +231,7 @@
+@@ -209,6 +233,7 @@
  /* PDMA Delay Interrupt Register */
  #define MTK_PDMA_DELAY_RX_MASK		GENMASK(15, 0)
  #define MTK_PDMA_DELAY_RX_EN		BIT(15)
@@ -1130,7 +1164,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  #define MTK_PDMA_DELAY_RX_PINT_SHIFT	8
  #define MTK_PDMA_DELAY_RX_PTIME_SHIFT	0
  
-@@ -229,14 +252,12 @@
+@@ -229,14 +254,12 @@
  #define MTK_RING_MYIP_VLD		BIT(9)
  
  /* PDMA HW LRO Ring Control Registers */
@@ -1149,7 +1183,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  #define MTK_RING_AUTO_LERAN_MODE	(3 << 6)
  #define MTK_RING_VLD			BIT(8)
  #define MTK_RING_MAX_AGG_TIME		((MTK_HW_LRO_AGG_TIME & 0xffff) << 10)
-@@ -298,7 +319,20 @@
+@@ -298,7 +321,20 @@
  #define FC_THRES_MIN		0x4444
  
  /* QDMA Interrupt Status Register */
@@ -1171,7 +1205,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  #define MTK_TX_DONE_DLY		BIT(28)
  #define MTK_RX_DONE_INT3	BIT(19)
  #define MTK_RX_DONE_INT2	BIT(18)
-@@ -308,11 +342,8 @@
+@@ -308,11 +344,8 @@
  #define MTK_TX_DONE_INT2	BIT(2)
  #define MTK_TX_DONE_INT1	BIT(1)
  #define MTK_TX_DONE_INT0	BIT(0)
@@ -1183,7 +1217,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  #define MTK_CDM_TXFIFO_RDY	BIT(7)
  
  /* QDMA Interrupt grouping registers */
-@@ -976,6 +1007,7 @@ struct mtk_tx_ring {
+@@ -976,6 +1009,7 @@ struct mtk_tx_ring {
  	struct mtk_tx_dma *dma_pdma;	/* For MT7628/88 PDMA handling */
  	dma_addr_t phys_pdma;
  	int cpu_idx;
@@ -1191,7 +1225,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  };
  
  /* PDMA rx ring mode */
-@@ -1001,13 +1033,38 @@ struct mtk_rx_ring {
+@@ -1001,13 +1035,38 @@ struct mtk_rx_ring {
  	u16 buf_size;
  	u16 dma_size;
  	bool calc_idx_update;
@@ -1230,7 +1264,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  enum mkt_eth_capabilities {
  	MTK_RGMII_BIT = 0,
  	MTK_TRGMII_BIT,
-@@ -1020,7 +1077,9 @@ enum mkt_eth_capabilities {
+@@ -1020,7 +1079,9 @@ enum mkt_eth_capabilities {
  	MTK_INFRA_BIT,
  	MTK_SHARED_SGMII_BIT,
  	MTK_HWLRO_BIT,
@@ -1240,7 +1274,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	MTK_TRGMII_MT7621_CLK_BIT,
  	MTK_QDMA_BIT,
  	MTK_SOC_MT7628_BIT,
-@@ -1069,7 +1128,9 @@ enum mkt_eth_capabilities {
+@@ -1069,7 +1130,9 @@ enum mkt_eth_capabilities {
  #define MTK_INFRA		BIT_ULL(MTK_INFRA_BIT)
  #define MTK_SHARED_SGMII	BIT_ULL(MTK_SHARED_SGMII_BIT)
  #define MTK_HWLRO		BIT_ULL(MTK_HWLRO_BIT)
@@ -1250,7 +1284,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  #define MTK_TRGMII_MT7621_CLK	BIT_ULL(MTK_TRGMII_MT7621_CLK_BIT)
  #define MTK_QDMA		BIT_ULL(MTK_QDMA_BIT)
  #define MTK_SOC_MT7628		BIT_ULL(MTK_SOC_MT7628_BIT)
-@@ -1182,24 +1243,25 @@ enum mkt_eth_capabilities {
+@@ -1182,24 +1245,25 @@ enum mkt_eth_capabilities {
  #define MT7981_CAPS  (MTK_GMAC1_SGMII | MTK_GMAC2_SGMII | MTK_GMAC2_GEPHY | \
  		      MTK_MUX_GMAC12_TO_GEPHY_SGMII | MTK_QDMA | \
  		      MTK_MUX_U3_GMAC23_TO_QPHY | MTK_U3_COPHY_V2 | \
@@ -1280,7 +1314,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  
  struct mtk_tx_dma_desc_info {
  	dma_addr_t	addr;
-@@ -1297,6 +1359,7 @@ struct mtk_reg_map {
+@@ -1297,6 +1361,7 @@ struct mtk_reg_map {
  struct mtk_soc_data {
  	const struct mtk_reg_map *reg_map;
  	u32             ana_rgc3;
@@ -1288,7 +1322,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	u64		caps;
  	u64		required_clks;
  	bool		required_pctl;
-@@ -1390,6 +1453,8 @@ struct mtk_eth {
+@@ -1390,6 +1455,8 @@ struct mtk_eth {
  	struct mtk_mac			*mac[MTK_MAX_DEVS];
  	struct mtk_mux			*mux[MTK_MAX_DEVS];
  	int				irq[MTK_FE_IRQ_NUM];
@@ -1297,7 +1331,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	u32				msg_enable;
  	unsigned long			sysclk;
  	struct regmap			*ethsys;
-@@ -1402,7 +1467,8 @@ struct mtk_eth {
+@@ -1402,7 +1469,8 @@ struct mtk_eth {
  	struct mtk_rx_ring		rx_ring[MTK_MAX_RX_RING_NUM];
  	struct mtk_rx_ring		rx_ring_qdma;
  	struct napi_struct		tx_napi;
@@ -1307,7 +1341,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: add rss support
  	void				*scratch_ring;
  	dma_addr_t			phy_scratch_ring;
  	void				*scratch_head[MTK_FQ_DMA_HEAD];
-@@ -1417,9 +1483,9 @@ struct mtk_eth {
+@@ -1417,9 +1485,9 @@ struct mtk_eth {
  
  	spinlock_t			dim_lock;
  
