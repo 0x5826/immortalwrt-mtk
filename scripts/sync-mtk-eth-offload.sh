@@ -29,6 +29,8 @@ DST_PPPQ="${REPO_ROOT}/target/linux/mediatek/filogic/base-files/etc/init.d/pppq-
 # smp_util is maintained locally in package/mtk/smp_util (adapted for ImmortalWrt
 # firewall4 ownership, DT SoC detection, locked net hotplug, and workqueue tuning).
 SRC_APPS=("netsys_dbg_util")
+# Optional MT7988 TOPS/NPU flowblock offload kernel packages (pce + mtk_npu).
+SRC_KERNEL_PKGS=("pce" "mtk_npu")
 DST_PKG_DIR="${REPO_ROOT}/package/mtk"
 
 MANIFEST_FILE="${REPO_ROOT}/scripts/mtk-eth-sync.manifest"
@@ -46,13 +48,8 @@ fi
 is_allowed_patch() {
 	local name="$1"
 
-	# Explicit exclusions (hard deps on unported DSA/board/TOPS code or DIY conflicts)
+	# Explicit exclusions (hard deps on unported DSA/board code or DIY conflicts)
 	case "${name}" in
-		999-eth-36-mtk_eth_soc-change-TOP_MISC_NETSYS_PCS_MUX-for-NETSYSv3.patch)
-			# Requires 999-dts-mt7988a-rfb-18 (topmisc base 0x11d10084 -> 0x11d10000 for TOPS).
-			# Without rfb-18, offset 0x84 writes to 0x11d10108 and breaks GMAC2 (sfp-lan) USXGMII1 mux.
-			return 1
-			;;
 		999-ppe-28-mtk_ppe-add-mxl862-switch-dsa-tag-8021q-flow-offload-support.patch)
 			return 1
 			;;
@@ -85,6 +82,11 @@ is_allowed_patch() {
 		999-dts-08-arm64-dts-mediatek-add-mt7981-pdma-interrupts.patch) return 0 ;;
 		999-dts-mt7988a-rfb-05-arm64-dts-mediatek-move-phys-to-sgmiipcs-and-usxgmiisy.patch) return 0 ;;
 		999-dts-mt7988a-rfb-09-arm64-dts-mediatek-add-PDMA-interrupts-for-RSS-and-HWLRO.patch) return 0 ;;
+		# MT7988 TOPS/NPU power domain + PCE + NPU DTS (rfb-18 pairs atomically with 999-eth-36)
+		999-pmdomain-01-mt7988-add-power-domain-driver.patch) return 0 ;;
+		999-dts-mt7988a-rfb-18-arm64-dts-mediatek-fix-topmisc-base-addr.patch) return 0 ;;
+		999-dts-mt7988a-rfb-19-arm64-dts-mediatek-add-pce-node.patch) return 0 ;;
+		999-dts-mt7988a-rfb-20-arm64-dts-mediatek-add-npu-support.patch) return 0 ;;
 		999-eth-*.patch) return 0 ;;
 		999-pcs-*.patch) return 0 ;;
 		999-phy-02-*.patch) return 0 ;;
@@ -235,6 +237,32 @@ for app in "${SRC_APPS[@]}"; do
 	cp -R "${src_app}" "${dst_app}"
 done
 
+# Sync optional MT7988 TOPS/NPU kernel packages (flowblock-only; prune mtkhnat/dpdk .mk)
+for kpkg in "${SRC_KERNEL_PKGS[@]}"; do
+	src_kpkg="${FEEDS_DIR}/feed/kernel/${kpkg}"
+	dst_kpkg="${DST_PKG_DIR}/${kpkg}"
+	if [[ ! -d "${src_kpkg}" ]]; then
+		echo "ERROR: Source kernel package directory not found: ${src_kpkg}" >&2
+		exit 1
+	fi
+	rm -rf "${dst_kpkg}"
+	cp -R "${src_kpkg}" "${dst_kpkg}"
+	if [[ "${kpkg}" == "pce" ]]; then
+		# Drop nonexistent mtkhnat conditional dependency and scope to MTK Filogic
+		sed -i.bak 's|PACKAGE_kmod-mediatek_hnat:kmod-mediatek_hnat|@(TARGET_mediatek_filogic\|\|TARGET_mediatek_mt7988)|' "${dst_kpkg}/Makefile"
+		rm -f "${dst_kpkg}/Makefile.bak"
+	elif [[ "${kpkg}" == "mtk_npu" ]]; then
+		rm -f "${dst_kpkg}/npu-nf_hnat.mk" "${dst_kpkg}/npu-mcast.mk" "${dst_kpkg}/npu-dpdk.mk"
+		# Support building kmod-npu / kmod-npu-flow as both =y and =m (OpenWrt optional module)
+		sed -i.bak 's/^ifeq (\$(CONFIG_PACKAGE_kmod-npu),y)$/ifneq (\$(CONFIG_PACKAGE_kmod-npu),)/' "${dst_kpkg}/npu.mk"
+		sed -i.bak 's/^ifeq (\$(CONFIG_PACKAGE_kmod-npu-flow),y)$/ifneq (\$(CONFIG_PACKAGE_kmod-npu-flow),)/' "${dst_kpkg}/npu-flow.mk"
+		# npu-flow.ko references xfrm_state_lookup_byaddr / __xfrm_state_destroy (requires kmod-ipsec / CONFIG_XFRM)
+		awk '/\+@MTK_NPU_FLOW/{print "\t+kmod-ipsec \\"} {print}' "${dst_kpkg}/npu-flow.mk" > "${dst_kpkg}/npu-flow.mk.tmp"
+		mv "${dst_kpkg}/npu-flow.mk.tmp" "${dst_kpkg}/npu-flow.mk"
+		rm -f "${dst_kpkg}/npu.mk.bak" "${dst_kpkg}/npu-flow.mk.bak"
+	fi
+done
+
 # Record manifest for idempotency & upstream tracking
 feeds_commit="$(git -C "${FEEDS_DIR}" rev-parse HEAD 2>/dev/null || echo 'unknown')"
 feeds_branch="$(git -C "${FEEDS_DIR}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'unknown')"
@@ -248,6 +276,9 @@ patch_count="$(wc -l < "${NEW_PATCHES_FILE}" | tr -d ' ')"
 	echo "pppq_init=target/linux/mediatek/filogic/base-files/etc/init.d/pppq-ebl"
 	for app in "${SRC_APPS[@]}"; do
 		echo "package=package/mtk/${app}"
+	done
+	for kpkg in "${SRC_KERNEL_PKGS[@]}"; do
+		echo "package=package/mtk/${kpkg}"
 	done
 	while IFS= read -r pname; do
 		echo "patch ${pname}"
