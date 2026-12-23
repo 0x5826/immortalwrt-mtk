@@ -42,7 +42,8 @@ define KernelPackage/pce
   TITLE:= MTK Packet Classification Engine Driver
   FILES+=$(PKG_BUILD_DIR)/pce.ko
   KCONFIG:=
-  DEPENDS:=@(TARGET_mediatek_filogic||TARGET_mediatek_mt7988)
+  DEPENDS:= \
+	@(TARGET_mediatek_filogic||TARGET_mediatek_mt7988)
 endef
 
 define KernelPackage/pce/description
