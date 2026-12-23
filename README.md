@@ -22,7 +22,10 @@
 | **PDMA RSS 与 HW LRO** | 单/基础收包中断 | 支持 4 路 PDMA RSS 队列分发与硬件 LRO（`ethtool -k` 动态开关） |
 | **多核 SMP 与高并发优化** | 需手动配置或仅适配无线场景 | 内置 `smp_util`，纯有线与开源无线构建均自动绑定 4 核中断；默认将 `nf_ft_offload_*` 工作队列 `max_active` 串行化为 `1`，消除高并发下多核锁争抢 |
 | **异常流量旁路标记** | 无统一标记 | 支持 `ct mark 0x99` 跳过硬件加速，便于透明代理等分流规则共存 |
-| **无线硬件卸载（WED）** | 开源主线基础 WED | 合入与上游 `mt76` 兼容的 WED 修复与调试节点，保留上游无线驱动完整编译兼容性 |
+| **无线硬件卸载（WED）** | 开源主线基础 WED | 合入与上游 `mt76` 兼容的 WED 修复、WMM TID 规范化（`999-wed-99`）与无线热插拔自动入流表（`98-mtk-wifi-flowtable`），保留上游无线驱动完整编译兼容性 |
+| **虚拟接口卸载统计** | 开启 PPE 后 `br-lan` / `pppoe-wan` 统计缺失或失真 | 合入 `999-ppe-98` 补丁，为 Bridge / PPPoE / 802.1Q VLAN 回补硬件卸载计数并采用 1s/3s 自适应轮询，消除 LuCI 速率尖峰 |
+| **MT7988 TOPS / NPU 隧道卸载** | 未提供 | 集成 `kmod-pce` + `kmod-npu` + `kmod-npu-flow` + `npu-rebb-fw` 可选包，原生对接主线 `flowtable`，支持 GRETAP / VXLAN / L2TPv2 / PPTP 及叠加 EIP-197 IPsec 硬件卸载（**默认关闭且硬件断电**） |
+| **独立硬件加密引擎** | 默认未完整启用 | 补齐 MT7981 / MT7986 / MT7988 SafeXcel EIP-97 / EIP-197 支持与 XFRM 异步加密修复 |
 | **调试与运维工具** | 无 | 内置 `netsys_dbg_util` 与 `/sys/kernel/debug/mtk_ppe/`、`/sys/kernel/debug/mtketh/` 全量硬件状态节点 |
 
 ---
@@ -36,7 +39,7 @@
 | **MT7988A / MT7988D** | NETSYS v3 | 3 × 32,768（98,304 槽位） | 32 队列（最高 10 Gbps） | Banana Pi BPi-R4、BPi-R4 Pro、OpenWrt Two 等 | **已在 BPi-R4 实机全量压测通过** |
 | **MT7987** | NETSYS v3.1 | 2 × 32,768（65,536 槽位） | 16 队列 | Banana Pi BPi-R4 Lite 等 | 驱动与补丁层已覆盖，待实机验证 |
 | **MT7986** | NETSYS v2 | 2 × 32,768（65,536 槽位） | 16 队列（最高 1 Gbps） | 小米/红米 AX6000、GL-MT6000、BPi-R3 等 | 驱动与补丁层已覆盖，待实机验证 |
-| **MT7981** | NETSYS v2 | 2 × 16,384（32,768 槽位） | 16 队列（最高 1 Gbps） | 红米 AX3000T、GL-MT3000、中兴 E2633 等 | 驱动与补丁层已覆盖，待实机验证 |
+| **MT7981** | NETSYS v2 | 2 × 16,384（32,768 槽位） | 16 队列（最高 1 Gbps） | Cudy TR3000 v1、红米 AX3000T、GL-MT3000、中兴 E2633 等 | **已在 Cudy TR3000 v1 实机全量压测通过（有线 + Wi-Fi 6 WED v2 + HQoS）** |
 
 ---
 
@@ -68,9 +71,20 @@ make -j$(nproc)
 ```
 
 建议在 `make menuconfig` 中按需勾选：
-- `Target System`: `MediaTek ARM` -> `Subtarget`: `Filogic 8x0 (MT798x)` -> 选择对应机型（如 `Banana Pi BPi-R4`）
+- `Target System`: `MediaTek ARM` -> `Subtarget`: `Filogic 8x0 (MT798x)` -> 选择对应机型（如 `Banana Pi BPi-R4`、`Cudy TR3000 v1`）
 - 配套工具（可选）：`netsys_dbg_util`、`smp_util`
 - `kmod-br-netfilter` 与 `pppq-ebl` 已随 `filogic` 目标默认启用
+
+### MT7988 TOPS / NPU 隧道硬件卸载（可选，默认关闭）
+
+本仓库已为 MT7988（如 BPi-R4）集成基于主线 `nftables flowtable` 的 TOPS / NPU 隧道硬件卸载支持（无需私有 `mtkhnat`，无需修改板级 DTS）。**默认编译配置下不选中该软件包，且 `TOPS0` / `TOPS1` 硬件电源域默认保持断电，零额外功耗；对 MT7981 / MT7986 无任何影响。**
+
+如需在 MT7988 固件中启用 GRETAP / VXLAN / L2TPv2 / PPTP 及叠加 EIP-197 IPsec 硬件卸载（不支持 WireGuard 或用户态代理），在 `.config` 中追加以下两项（或在 `make menuconfig` → `MTK Properties` / `Firmware` 中勾选），其余依赖（`kmod-pce`、`kmod-npu`、`kmod-ipsec`、`kmod-nft-offload`）会自动级联选中：
+
+```ini
+CONFIG_PACKAGE_kmod-npu-flow-autoload=y
+CONFIG_PACKAGE_npu-rebb-fw=y
+```
 
 ---
 
