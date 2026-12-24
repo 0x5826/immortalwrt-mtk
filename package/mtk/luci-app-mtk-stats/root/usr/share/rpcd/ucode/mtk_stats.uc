@@ -78,14 +78,62 @@ function detect_cpu_count() {
 	return count > 0 ? count : 1;
 }
 
+function is_wed_attached(name) {
+	let dir = '/sys/kernel/debug/' + name;
+	for (let fname in [ 'txinfo', 'rxinfo' ]) {
+		let f = open(dir + '/' + fname, 'r');
+		if (!f)
+			continue;
+		let line;
+		while ((line = f.read('line')) != null) {
+			let m = match(line, /^WED_RING_(TX|RX_DATA)\([0-9]+\)[ \t]+CNT[ \t]+([0-9a-fA-F]+)/);
+			if (m && hex(m[2]) > 0) {
+				f.close();
+				return true;
+			}
+		}
+		f.close();
+	}
+	return false;
+}
+
 function detect_wed_list() {
 	let entries = lsdir('/sys/kernel/debug') || [];
 	let list = [];
 	for (let name in entries) {
-		if (match(name, /^wed[0-9]+$/))
+		if (match(name, /^wed[0-9]+$/) && is_wed_attached(name))
 			push(list, name);
 	}
 	return sort(list);
+}
+
+function parse_pppq_status() {
+	let path = '/sys/kernel/debug/mtketh/qdma_pppq';
+	let f = open(path, 'r');
+	if (!f)
+		return null;
+
+	let configured = 0;
+	let active = 0;
+	let line;
+	while ((line = f.read('line')) != null) {
+		let m = match(line, /^qdma_txq[0-9]+:[ \t]*([0-9]+)[ \t]+Mbps[ \t]+([0-9]+)[ \t]+refcnt/);
+		if (m) {
+			if (int(m[1]) > 0)
+				configured++;
+			if (int(m[2]) > 0)
+				active++;
+		}
+	}
+	f.close();
+
+	let state = 'disabled';
+	if (active > 0)
+		state = 'active';
+	else if (configured > 0)
+		state = 'ready';
+
+	return { state, configured, active };
 }
 
 function get_uptime_ms() {
@@ -559,13 +607,7 @@ const methods = {
 			let wed_list = detect_wed_list();
 			let ppe = parse_ppe_summary(CACHED_SOC);
 
-			let pppq_status = null;
-			if (exists('/sys/kernel/debug/mtketh/qdma_pppq')) {
-				let raw = lc(read_trim('/sys/kernel/debug/mtketh/qdma_pppq') || '');
-				let is_on = (index(raw, 'enable') >= 0 && index(raw, 'disable') < 0) ||
-					match(raw, /(^|\n)[ \t]*(pppq[ \t]*[:=][ \t]*)?(1|on|yes)[ \t]*($|\n)/);
-				pppq_status = is_on ? 'enabled' : 'disabled';
-			}
+			let pppq_status = parse_pppq_status();
 
 			let hwlro_status = exists('/sys/kernel/debug/mtketh/hw_lro_stats') ? 'available' : null;
 

@@ -148,7 +148,13 @@ msgstr ""
 msgid "RX Rate"
 msgstr ""
 
+msgid "Ready"
+msgstr ""
+
 msgid "Refresh"
+msgstr ""
+
+msgid "queues"
 msgstr ""
 
 msgid "SoC Model"

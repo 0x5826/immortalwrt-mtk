@@ -150,8 +150,14 @@ msgstr "RX 队列深度"
 msgid "RX Rate"
 msgstr "下行速率"
 
+msgid "Ready"
+msgstr "已就绪"
+
 msgid "Refresh"
 msgstr "立即刷新"
+
+msgid "queues"
+msgstr "队列"
 
 msgid "SoC Model"
 msgstr "SoC 型号"

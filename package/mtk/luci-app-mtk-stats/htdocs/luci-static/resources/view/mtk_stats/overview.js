@@ -458,8 +458,19 @@ return view.extend({
 		}
 
 		var sub = data.subsystems || {};
-		if (refs.subPppqBadge)
-			setBadge(refs.subPppqBadge, sub.pppq === 'enabled' ? _('Enabled') : _('Disabled'), sub.pppq === 'enabled' ? 'ok' : 'muted');
+		if (refs.subPppqBadge) {
+			var pq = sub.pppq;
+			if (pq && typeof pq === 'object') {
+				if (pq.state === 'active')
+					setBadge(refs.subPppqBadge, _('Enabled') + ' (' + pq.active + ')', 'ok');
+				else if (pq.state === 'ready')
+					setBadge(refs.subPppqBadge, _('Ready') + ' (' + pq.configured + ' ' + _('queues') + ')', 'info');
+				else
+					setBadge(refs.subPppqBadge, _('Disabled'), 'muted');
+			} else {
+				setBadge(refs.subPppqBadge, pq === 'enabled' ? _('Enabled') : _('Disabled'), pq === 'enabled' ? 'ok' : 'muted');
+			}
+		}
 		if (refs.subHwlroBadge)
 			setBadge(refs.subHwlroBadge, sub.hw_lro === 'available' ? _('Enabled') : _('Disabled'), sub.hw_lro === 'available' ? 'ok' : 'muted');
 		if (refs.subXlatBadge)
