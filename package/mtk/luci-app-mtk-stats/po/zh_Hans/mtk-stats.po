@@ -75,9 +75,6 @@ msgstr "硬件诊断"
 msgid "Hardware Error Counters"
 msgstr "底层硬件异常计数"
 
-msgid "Hardware Offload Enabled"
-msgstr "硬件流卸载已启用"
-
 msgid "Hardware Offload Ratio"
 msgstr "硬件卸载率"
 
@@ -120,12 +117,6 @@ msgstr "暂无硬件复位记录。"
 msgid "Not Attached"
 msgstr "未挂载"
 
-msgid "NPU Tunnel Offload"
-msgstr "NPU 隧道卸载"
-
-msgid "Offload Engine"
-msgstr "卸载引擎"
-
 msgid "Overview"
 msgstr "概览"
 
@@ -165,9 +156,6 @@ msgstr "立即刷新"
 msgid "SoC Model"
 msgstr "SoC 型号"
 
-msgid "Software Flow Offload"
-msgstr "软件流卸载"
-
 msgid "Software Offload Only"
 msgstr "仅启用软件卸载"
 
@@ -191,9 +179,6 @@ msgstr "端口 / 对象"
 
 msgid "Total RX / TX"
 msgstr "累计收 / 发"
-
-msgid "Unknown"
-msgstr "未知"
 
 msgid "Utilization"
 msgstr "使用率"

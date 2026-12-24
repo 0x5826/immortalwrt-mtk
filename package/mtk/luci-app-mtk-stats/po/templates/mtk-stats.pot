@@ -73,9 +73,6 @@ msgstr ""
 msgid "Hardware Error Counters"
 msgstr ""
 
-msgid "Hardware Offload Enabled"
-msgstr ""
-
 msgid "Hardware Offload Ratio"
 msgstr ""
 
@@ -118,12 +115,6 @@ msgstr ""
 msgid "Not Attached"
 msgstr ""
 
-msgid "NPU Tunnel Offload"
-msgstr ""
-
-msgid "Offload Engine"
-msgstr ""
-
 msgid "Overview"
 msgstr ""
 
@@ -163,9 +154,6 @@ msgstr ""
 msgid "SoC Model"
 msgstr ""
 
-msgid "Software Flow Offload"
-msgstr ""
-
 msgid "Software Offload Only"
 msgstr ""
 
@@ -188,9 +176,6 @@ msgid "Target"
 msgstr ""
 
 msgid "Total RX / TX"
-msgstr ""
-
-msgid "Unknown"
 msgstr ""
 
 msgid "Utilization"

@@ -8,7 +8,7 @@ five-tuple entries or touching hardware MIB registers.
 ---
 --- a/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
-@@ -544,6 +544,68 @@ static const struct file_operations mtk_
+@@ -544,6 +544,69 @@ static const struct file_operations mtk_
  	.release = single_release,
  };
  
@@ -29,14 +29,15 @@ five-tuple entries or touching hardware MIB registers.
 +		for (j = 0; j < ppe->foe_entries; j++) {
 +			struct mtk_foe_entry *entry = mtk_foe_get_entry(ppe, j);
 +			int state, type;
-+			u32 ib2;
++			u32 ib1, ib2;
 +
-+			state = FIELD_GET(MTK_FOE_IB1_STATE, entry->ib1);
++			ib1 = READ_ONCE(entry->ib1);
++			state = FIELD_GET(MTK_FOE_IB1_STATE, ib1);
 +			if (state != MTK_FOE_STATE_BIND)
 +				continue;
 +
 +			bound++;
-+			type = mtk_get_ib1_pkt_type(eth, entry->ib1);
++			type = mtk_get_ib1_pkt_type(eth, ib1);
 +
 +			switch (type) {
 +			case MTK_PPE_PKT_TYPE_BRIDGE:
@@ -53,9 +54,9 @@ five-tuple entries or touching hardware MIB registers.
 +			}
 +
 +			if (type >= MTK_PPE_PKT_TYPE_IPV4_DSLITE)
-+				ib2 = entry->ipv6.ib2;
++				ib2 = READ_ONCE(entry->ipv6.ib2);
 +			else
-+				ib2 = entry->ipv4.ib2;
++				ib2 = READ_ONCE(entry->ipv4.ib2);
 +
 +			if (is_v2_plus) {
 +				if (ib2 & MTK_FOE_IB2_WDMA_WINFO_V2)
@@ -77,7 +78,7 @@ five-tuple entries or touching hardware MIB registers.
  int mtk_ppe_internal_debugfs_init(struct mtk_eth *eth)
  {
  	struct dentry *root;
-@@ -558,6 +620,8 @@ int mtk_ppe_internal_debugfs_init(struct
+@@ -558,6 +621,8 @@ int mtk_ppe_internal_debugfs_init(struct
  			    &mtk_ppe_internal_debugfs_foe_all_fops);
  	debugfs_create_file("bind", S_IRUGO, root, eth,
  			    &mtk_ppe_internal_debugfs_foe_bind_fops);

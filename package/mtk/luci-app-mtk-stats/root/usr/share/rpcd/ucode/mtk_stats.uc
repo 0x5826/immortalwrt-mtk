@@ -180,6 +180,8 @@ function parse_ppe_summary(soc) {
 
 	let line;
 	while ((line = f.read('line')) != null) {
+		if (trim(line) == '')
+			continue;
 		let mp = match(line, /ppe=([0-9]+)/);
 		let idx = mp ? int(mp[1]) : 0;
 		while (length(items) <= idx) {
@@ -559,8 +561,10 @@ const methods = {
 
 			let pppq_status = null;
 			if (exists('/sys/kernel/debug/mtketh/qdma_pppq')) {
-				let raw = read_trim('/sys/kernel/debug/mtketh/qdma_pppq') || '';
-				pppq_status = (index(lc(raw), 'enable') >= 0 || index(raw, '1') >= 0) ? 'enabled' : 'disabled';
+				let raw = lc(read_trim('/sys/kernel/debug/mtketh/qdma_pppq') || '');
+				let is_on = (index(raw, 'enable') >= 0 && index(raw, 'disable') < 0) ||
+					match(raw, /(^|\n)[ \t]*(pppq[ \t]*[:=][ \t]*)?(1|on|yes)[ \t]*($|\n)/);
+				pppq_status = is_on ? 'enabled' : 'disabled';
 			}
 
 			let hwlro_status = exists('/sys/kernel/debug/mtketh/hw_lro_stats') ? 'available' : null;
