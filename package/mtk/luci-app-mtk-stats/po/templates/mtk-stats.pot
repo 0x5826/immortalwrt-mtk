@@ -88,9 +88,6 @@ msgstr ""
 msgid "Kernel Version"
 msgstr ""
 
-msgid "L2 Bridge"
-msgstr ""
-
 msgid "L2 Bridge Offload"
 msgstr ""
 

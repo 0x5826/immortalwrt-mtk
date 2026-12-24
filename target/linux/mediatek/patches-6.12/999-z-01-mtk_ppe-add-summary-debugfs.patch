@@ -8,7 +8,7 @@ five-tuple entries or touching hardware MIB registers.
 ---
 --- a/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
-@@ -544,6 +544,69 @@ static const struct file_operations mtk_
+@@ -544,6 +544,75 @@ static const struct file_operations mtk_
  	.release = single_release,
  };
  
@@ -21,7 +21,7 @@ five-tuple entries or touching hardware MIB registers.
 +
 +	for (i = 0; i < eth->soc->ppe_num; i++) {
 +		struct mtk_ppe *ppe = eth->ppe[i];
-+		u32 bound = 0, ipv4 = 0, ipv6 = 0, l2 = 0, wdma = 0;
++		u32 bound = 0, ipv4 = 0, ipv6 = 0, tcp = 0, udp = 0, wdma = 0;
 +
 +		if (!ppe)
 +			continue;
@@ -41,7 +41,6 @@ five-tuple entries or touching hardware MIB registers.
 +
 +			switch (type) {
 +			case MTK_PPE_PKT_TYPE_BRIDGE:
-+				l2++;
 +				break;
 +			case MTK_PPE_PKT_TYPE_IPV6_ROUTE_3T:
 +			case MTK_PPE_PKT_TYPE_IPV6_ROUTE_5T:
@@ -51,6 +50,13 @@ five-tuple entries or touching hardware MIB registers.
 +			default:
 +				ipv4++;
 +				break;
++			}
++
++			if (type != MTK_PPE_PKT_TYPE_BRIDGE) {
++				if (ib1 & MTK_FOE_IB1_UDP)
++					udp++;
++				else
++					tcp++;
 +			}
 +
 +			if (type >= MTK_PPE_PKT_TYPE_IPV4_DSLITE)
@@ -67,8 +73,8 @@ five-tuple entries or touching hardware MIB registers.
 +			}
 +		}
 +
-+		seq_printf(m, "ppe=%d capacity=%d bound=%u ipv4=%u ipv6=%u l2=%u wdma=%u\n",
-+			   ppe->index, ppe->foe_entries, bound, ipv4, ipv6, l2, wdma);
++		seq_printf(m, "ppe=%d capacity=%d bound=%u ipv4=%u ipv6=%u tcp=%u udp=%u wdma=%u\n",
++			   ppe->index, ppe->foe_entries, bound, ipv4, ipv6, tcp, udp, wdma);
 +	}
 +
 +	return 0;
@@ -78,7 +84,7 @@ five-tuple entries or touching hardware MIB registers.
  int mtk_ppe_internal_debugfs_init(struct mtk_eth *eth)
  {
  	struct dentry *root;
-@@ -558,6 +621,8 @@ int mtk_ppe_internal_debugfs_init(struct
+@@ -558,6 +627,8 @@ int mtk_ppe_internal_debugfs_init(struct
  			    &mtk_ppe_internal_debugfs_foe_all_fops);
  	debugfs_create_file("bind", S_IRUGO, root, eth,
  			    &mtk_ppe_internal_debugfs_foe_bind_fops);

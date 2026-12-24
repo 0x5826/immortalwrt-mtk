@@ -12,12 +12,13 @@ bridged flows so native bridge statistics semantics are preserved—and
 account hardware FLOW_CLS_STATS deltas (both periodically and once before
 flow teardown) into those virtual devices under RCU and local_bh_disable():
 
-- Bridge (IFF_EBRIDGE) and PPP (ARPHRD_PPP): accumulate into dev->tstats
-  using 64-bit u64_stats_add() (Linux 6.12 ppp_generic already uses
+- Bridge (IFF_EBRIDGE), PPP (ARPHRD_PPP), and DSA user ports
+  (dsa_user_dev_check): accumulate into dev->tstats using 64-bit
+  u64_stats_add() (Linux 6.12 ppp_generic and net/dsa/user.c both use
   NETDEV_PCPU_STAT_TSTATS).
 - 802.1Q VLAN (is_vlan_dev): accumulate into vlan_dev_priv()->vlan_pcpu_stats.
-- Physical interfaces (Ethernet, DSA, Wi-Fi/WDMA) are strictly excluded to
-  avoid double-counting hardware MIB statistics.
+- Physical GMAC/Wi-Fi interfaces (Ethernet, Wi-Fi/WDMA) are strictly excluded
+  to avoid double-counting hardware MIB statistics.
 
 Also add adaptive hardware stats polling (NF_FLOW_HW_ACTIVE): active flows
 with packet deltas poll every 1s (aligned with gc_work's HZ tick) so 1s
@@ -41,7 +42,7 @@ on hash eviction, and clamp against u64 underflow.
  };
  
  #define NF_FLOW_TABLE_ENCAP_MAX		2
-+#define NF_FLOW_TABLE_VDEV_MAX		3
++#define NF_FLOW_TABLE_VDEV_MAX		4
  
  struct flow_offload_tuple {
  	union {
@@ -116,7 +117,15 @@ on hash eviction, and clamp against u64 underflow.
  static void nft_fill_vlan_passthrough_info(const struct nft_pktinfo *pkt,
  					   struct nft_forward_info *info)
  {
-@@ -259,6 +276,8 @@ static void nft_dev_path_info(const stru
+@@ -245,6 +262,7 @@ static void nft_dev_path_info(const stru
+ 			    path->type == DEV_PATH_MACVLAN)
+ 				break;
+ 			if (path->type == DEV_PATH_DSA) {
++				nft_forward_info_add_vdev(info, path->dev);
+ 				i = stack->num_paths;
+ 				break;
+ 			}
+@@ -259,6 +277,8 @@ static void nft_dev_path_info(const stru
  				info->indev = NULL;
  				break;
  			}
@@ -154,16 +163,17 @@ on hash eviction, and clamp against u64 underflow.
  }
 --- a/net/netfilter/nf_flow_table_offload.c
 +++ b/net/netfilter/nf_flow_table_offload.c
-@@ -4,6 +4,8 @@
+@@ -4,6 +4,9 @@
  #include <linux/netfilter.h>
  #include <linux/rhashtable.h>
  #include <linux/netdevice.h>
 +#include <linux/if_arp.h>
 +#include <linux/if_vlan.h>
++#include <net/dsa.h>
  #include <linux/tc_act/tc_csum.h>
  #include <net/flow_offload.h>
  #include <net/netfilter/nf_flow_table.h>
-@@ -1010,15 +1012,102 @@ static void flow_offload_work_add(struct
+@@ -1010,15 +1013,106 @@ static void flow_offload_work_add(struct
  	if (err < 0)
  		goto out;
  
@@ -209,7 +219,11 @@ on hash eviction, and clamp against u64 underflow.
 +	}
 +#endif
 +
-+	if (!netif_is_bridge_master(dev) && dev->type != ARPHRD_PPP)
++	if (!netif_is_bridge_master(dev) && dev->type != ARPHRD_PPP
++#if IS_REACHABLE(CONFIG_NET_DSA)
++	    && !dsa_user_dev_check(dev)
++#endif
++	   )
 +		return;
 +
 +	if (dev->pcpu_stat_type != NETDEV_PCPU_STAT_TSTATS || !dev->tstats)

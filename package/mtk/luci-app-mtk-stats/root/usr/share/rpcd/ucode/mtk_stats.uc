@@ -182,13 +182,14 @@ function get_offload_mode(wed_count) {
 
 function parse_ppe_summary(soc) {
 	let path = '/sys/kernel/debug/mtk_ppe/summary';
+	let cap_from_summary = [];
 	if (exists(path)) {
 		let f = open(path, 'r');
 		if (f) {
 			let items = [];
 			let line;
 			while ((line = f.read('line')) != null) {
-				let m = match(line, /ppe=([0-9]+)[ \t]+capacity=([0-9]+)[ \t]+bound=([0-9]+)[ \t]+ipv4=([0-9]+)[ \t]+ipv6=([0-9]+)[ \t]+l2=([0-9]+)[ \t]+wdma=([0-9]+)/);
+				let m = match(line, /ppe=([0-9]+)[ \t]+capacity=([0-9]+)[ \t]+bound=([0-9]+)[ \t]+ipv4=([0-9]+)[ \t]+ipv6=([0-9]+)[ \t]+tcp=([0-9]+)[ \t]+udp=([0-9]+)[ \t]+wdma=([0-9]+)/);
 				if (m) {
 					push(items, {
 						index: int(m[1]),
@@ -196,9 +197,14 @@ function parse_ppe_summary(soc) {
 						bound: int(m[3]),
 						ipv4: int(m[4]),
 						ipv6: int(m[5]),
-						l2: int(m[6]),
-						wdma: int(m[7])
+						tcp: int(m[6]),
+						udp: int(m[7]),
+						wdma: int(m[8])
 					});
+				} else {
+					let mc = match(line, /ppe=([0-9]+)[ \t]+capacity=([0-9]+)/);
+					if (mc)
+						push(cap_from_summary, { index: int(mc[1]), capacity: int(mc[2]) });
 				}
 			}
 			f.close();
@@ -207,18 +213,34 @@ function parse_ppe_summary(soc) {
 		}
 	}
 
-	/* Fallback: stream /sys/kernel/debug/mtk_ppe/bind without holding full text */
+	/* Fallback: stream /sys/kernel/debug/mtk_ppe/bind (also handles legacy summary without tcp/udp) */
 	let items = [];
-	for (let i = 0; i < soc.default_ppe_num; i++) {
-		push(items, {
-			index: i,
-			capacity: soc.default_ppe_cap,
-			bound: 0,
-			ipv4: 0,
-			ipv6: 0,
-			l2: 0,
-			wdma: 0
-		});
+	if (length(cap_from_summary) > 0) {
+		for (let c in cap_from_summary) {
+			push(items, {
+				index: c.index,
+				capacity: c.capacity,
+				bound: 0,
+				ipv4: 0,
+				ipv6: 0,
+				tcp: 0,
+				udp: 0,
+				wdma: 0
+			});
+		}
+	} else {
+		for (let i = 0; i < soc.default_ppe_num; i++) {
+			push(items, {
+				index: i,
+				capacity: soc.default_ppe_cap,
+				bound: 0,
+				ipv4: 0,
+				ipv6: 0,
+				tcp: 0,
+				udp: 0,
+				wdma: 0
+			});
+		}
 	}
 
 	let bind_path = '/sys/kernel/debug/mtk_ppe/bind';
@@ -239,19 +261,27 @@ function parse_ppe_summary(soc) {
 				bound: 0,
 				ipv4: 0,
 				ipv6: 0,
-				l2: 0,
+				tcp: 0,
+				udp: 0,
 				wdma: 0
 			});
 		}
 		let it = items[idx];
 		it.bound++;
 
+		let is_bridge = (index(line, 'BRIDGE') >= 0);
 		if (index(line, 'IPv6') >= 0 || index(line, '6RD') >= 0 || index(line, '464XLAT 64') >= 0)
 			it.ipv6++;
-		else if (index(line, 'BRIDGE') >= 0 || index(line, 'UNKNOWN') >= 0)
-			it.l2++;
-		else
+		else if (!is_bridge)
 			it.ipv4++;
+
+		if (!is_bridge) {
+			let mib1 = match(line, /ib1=([0-9a-fA-F]{8})/);
+			if (mib1 && (hex(mib1[1]) & 0x40000000) != 0)
+				it.udp++;
+			else
+				it.tcp++;
+		}
 
 		let mib2 = match(line, /ib2=([0-9a-fA-F]{8})/);
 		if (mib2) {

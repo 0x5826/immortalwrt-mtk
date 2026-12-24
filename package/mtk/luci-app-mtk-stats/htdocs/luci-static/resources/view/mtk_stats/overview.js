@@ -204,14 +204,15 @@ return view.extend({
 		var ppeItems = (data.ppe && Array.isArray(data.ppe.items)) ? data.ppe.items : [];
 		var ppeRows = [
 			E('div', { 'class': 'tr table-titles' }, [
-				E('div', { 'class': 'th', 'style': 'width:13%' }, _('PPE Instance')),
-				E('div', { 'class': 'th mtk-num', 'style': 'width:12%' }, _('Bound Flows')),
-				E('div', { 'class': 'th mtk-num', 'style': 'width:12%' }, _('Capacity')),
-				E('div', { 'class': 'th mtk-num', 'style': 'width:12%' }, _('Utilization')),
-				E('div', { 'class': 'th mtk-num', 'style': 'width:12%' }, 'IPv4'),
-				E('div', { 'class': 'th mtk-num', 'style': 'width:12%' }, 'IPv6'),
-				E('div', { 'class': 'th mtk-num', 'style': 'width:13%' }, _('L2 Bridge')),
-				E('div', { 'class': 'th mtk-num', 'style': 'width:14%' }, _('Wireless WDMA'))
+				E('div', { 'class': 'th', 'style': 'width:12%' }, _('PPE Instance')),
+				E('div', { 'class': 'th mtk-num', 'style': 'width:11%' }, _('Bound Flows')),
+				E('div', { 'class': 'th mtk-num', 'style': 'width:11%' }, _('Capacity')),
+				E('div', { 'class': 'th mtk-num', 'style': 'width:10%' }, _('Utilization')),
+				E('div', { 'class': 'th mtk-num', 'style': 'width:10%' }, 'IPv4'),
+				E('div', { 'class': 'th mtk-num', 'style': 'width:10%' }, 'IPv6'),
+				E('div', { 'class': 'th mtk-num', 'style': 'width:10%' }, 'TCP'),
+				E('div', { 'class': 'th mtk-num', 'style': 'width:10%' }, 'UDP'),
+				E('div', { 'class': 'th mtk-num', 'style': 'width:16%' }, _('Wireless WDMA'))
 			])
 		];
 		for (var p = 0; p < ppeItems.length; p++) {
@@ -222,7 +223,8 @@ return view.extend({
 				util: E('div', { 'class': 'td mtk-num' }, '0.0%'),
 				ipv4: E('div', { 'class': 'td mtk-num' }, '0'),
 				ipv6: E('div', { 'class': 'td mtk-num' }, '0'),
-				l2: E('div', { 'class': 'td mtk-num' }, '0'),
+				tcp: E('div', { 'class': 'td mtk-num' }, '0'),
+				udp: E('div', { 'class': 'td mtk-num' }, '0'),
 				wdma: E('div', { 'class': 'td mtk-num' }, '0')
 			};
 			refs.ppeRows[idx] = rowRef;
@@ -233,7 +235,8 @@ return view.extend({
 				rowRef.util,
 				rowRef.ipv4,
 				rowRef.ipv6,
-				rowRef.l2,
+				rowRef.tcp,
+				rowRef.udp,
 				rowRef.wdma
 			]));
 		}
@@ -416,7 +419,8 @@ return view.extend({
 				r.util.textContent = formatPct(b, cap);
 				r.ipv4.textContent = String(item.ipv4);
 				r.ipv6.textContent = String(item.ipv6);
-				r.l2.textContent = String(item.l2);
+				r.tcp.textContent = String(item.tcp || 0);
+				r.udp.textContent = String(item.udp || 0);
 				r.wdma.textContent = String(item.wdma);
 			}
 		}

@@ -90,9 +90,6 @@ msgstr "实例"
 msgid "Kernel Version"
 msgstr "内核版本"
 
-msgid "L2 Bridge"
-msgstr "L2 桥接"
-
 msgid "L2 Bridge Offload"
 msgstr "L2 桥接卸载"
 
