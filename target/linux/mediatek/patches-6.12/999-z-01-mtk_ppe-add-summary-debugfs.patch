@@ -1,0 +1,88 @@
+From: dante <dante@seckv.com>
+Subject: [PATCH] net: ethernet: mtk_ppe: add lightweight summary debugfs node
+
+Add /sys/kernel/debug/mtk_ppe/summary to expose per-PPE capacity and bound flow
+counts (total, IPv4, IPv6, L2 bridge, and WDMA/WED) without formatting full
+five-tuple entries or touching hardware MIB registers.
+
+---
+--- a/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
++++ b/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
+@@ -544,6 +544,68 @@ static const struct file_operations mtk_
+ 	.release = single_release,
+ };
+ 
++static int
++mtk_ppe_internal_debugfs_summary_show(struct seq_file *m, void *private)
++{
++	struct mtk_eth *eth = m->private;
++	bool is_v2_plus = mtk_is_netsys_v2_or_greater(eth);
++	int i, j;
++
++	for (i = 0; i < eth->soc->ppe_num; i++) {
++		struct mtk_ppe *ppe = eth->ppe[i];
++		u32 bound = 0, ipv4 = 0, ipv6 = 0, l2 = 0, wdma = 0;
++
++		if (!ppe)
++			continue;
++
++		for (j = 0; j < ppe->foe_entries; j++) {
++			struct mtk_foe_entry *entry = mtk_foe_get_entry(ppe, j);
++			int state, type;
++			u32 ib2;
++
++			state = FIELD_GET(MTK_FOE_IB1_STATE, entry->ib1);
++			if (state != MTK_FOE_STATE_BIND)
++				continue;
++
++			bound++;
++			type = mtk_get_ib1_pkt_type(eth, entry->ib1);
++
++			switch (type) {
++			case MTK_PPE_PKT_TYPE_BRIDGE:
++				l2++;
++				break;
++			case MTK_PPE_PKT_TYPE_IPV6_ROUTE_3T:
++			case MTK_PPE_PKT_TYPE_IPV6_ROUTE_5T:
++			case MTK_PPE_PKT_TYPE_IPV6_6RD:
++				ipv6++;
++				break;
++			default:
++				ipv4++;
++				break;
++			}
++
++			if (type >= MTK_PPE_PKT_TYPE_IPV4_DSLITE)
++				ib2 = entry->ipv6.ib2;
++			else
++				ib2 = entry->ipv4.ib2;
++
++			if (is_v2_plus) {
++				if (ib2 & MTK_FOE_IB2_WDMA_WINFO_V2)
++					wdma++;
++			} else {
++				if (ib2 & MTK_FOE_IB2_WDMA_WINFO)
++					wdma++;
++			}
++		}
++
++		seq_printf(m, "ppe=%d capacity=%d bound=%u ipv4=%u ipv6=%u l2=%u wdma=%u\n",
++			   ppe->index, ppe->foe_entries, bound, ipv4, ipv6, l2, wdma);
++	}
++
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(mtk_ppe_internal_debugfs_summary);
++
+ int mtk_ppe_internal_debugfs_init(struct mtk_eth *eth)
+ {
+ 	struct dentry *root;
+@@ -558,6 +620,8 @@ int mtk_ppe_internal_debugfs_init(struct
+ 			    &mtk_ppe_internal_debugfs_foe_all_fops);
+ 	debugfs_create_file("bind", S_IRUGO, root, eth,
+ 			    &mtk_ppe_internal_debugfs_foe_bind_fops);
++	debugfs_create_file("summary", S_IRUGO, root, eth,
++			    &mtk_ppe_internal_debugfs_summary_fops);
+ 	debugfs_create_file("dscp_toggle", S_IRUGO, root, eth,
+ 			    &mtk_ppe_internal_debugfs_dscp_fops);
+ 	debugfs_create_file("qos_toggle", S_IRUGO, root, eth,

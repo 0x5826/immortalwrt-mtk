@@ -1,0 +1,241 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh_Hans\n"
+
+msgid "464XLAT Offload"
+msgstr "464XLAT 加速"
+
+msgid "Active"
+msgstr "已启用"
+
+msgid "Active Connections"
+msgstr "活跃连接"
+
+msgid "Active Tunnels"
+msgstr "活跃隧道数"
+
+msgid "Auto Refresh 3s"
+msgstr "自动刷新 3s"
+
+msgid "Bound Flows"
+msgstr "已绑定流"
+
+msgid "Capacity"
+msgstr "表项容量"
+
+msgid "Connected"
+msgstr "已连接"
+
+msgid "GMAC Physical Port Throughput"
+msgstr "GMAC 物理口实时吞吐"
+
+msgid "GMAC Port"
+msgstr "GMAC 端口"
+
+msgid "Core Utilization"
+msgstr "核心利用率"
+
+msgid "Count"
+msgstr "计数值"
+
+msgid "Description"
+msgstr "异常说明"
+
+msgid "Disabled"
+msgstr "未启用"
+
+msgid "Disconnected"
+msgstr "未连接"
+
+msgid "Enabled"
+msgstr "已启用"
+
+msgid "Event"
+msgstr "事件项"
+
+msgid "Flow Offload"
+msgstr "流表卸载"
+
+msgid "Full Duplex"
+msgstr "全双工"
+
+msgid "Half Duplex"
+msgstr "半双工"
+
+msgid "Hardware Architecture"
+msgstr "硬件架构"
+
+msgid "Hardware Bound Flows"
+msgstr "硬件已绑定流"
+
+msgid "Hardware Diagnostics"
+msgstr "硬件诊断"
+
+msgid "Hardware Error Counters"
+msgstr "底层硬件异常计数"
+
+msgid "Hardware Offload Enabled"
+msgstr "硬件流卸载已启用"
+
+msgid "Hardware Offload Ratio"
+msgstr "硬件卸载率"
+
+msgid "Hardware Reset Events"
+msgstr "硬件复位与异常事件"
+
+msgid "Hardware Subsystems"
+msgstr "硬件子系统状态"
+
+msgid "Instance"
+msgstr "实例"
+
+msgid "Kernel Version"
+msgstr "内核版本"
+
+msgid "L2 Bridge"
+msgstr "L2 桥接"
+
+msgid "L2 Bridge Offload"
+msgstr "L2 桥接卸载"
+
+msgid "Link Status"
+msgstr "链路状态"
+
+msgid "MTK Hardware Status"
+msgstr "MTK 硬件状态"
+
+msgid "Metric"
+msgstr "指标项"
+
+msgid "Module"
+msgstr "来源模块"
+
+msgid "No hardware error counters detected."
+msgstr "当前无硬件错误计数。"
+
+msgid "No hardware reset records available."
+msgstr "暂无硬件复位记录。"
+
+msgid "Not Attached"
+msgstr "未挂载"
+
+msgid "NPU Tunnel Offload"
+msgstr "NPU 隧道卸载"
+
+msgid "Offload Engine"
+msgstr "卸载引擎"
+
+msgid "Overview"
+msgstr "概览"
+
+msgid "PPE Hardware Flow Table"
+msgstr "PPE 硬件流表统计"
+
+msgid "PPE Hardware Offload"
+msgstr "PPE 硬件卸载"
+
+msgid "PPE Instance"
+msgstr "PPE 实例"
+
+msgid "PPPQ Queue Shaping"
+msgstr "PPPQ 队列整形"
+
+msgid "Physical Interface"
+msgstr "物理口"
+
+msgid "Platform and Offload Engine"
+msgstr "平台与卸载引擎"
+
+msgid "Power Domains"
+msgstr "电源域"
+
+msgid "RSS Interrupt Distribution"
+msgstr "RSS 多核中断分布"
+
+msgid "RX Queue Depth"
+msgstr "RX 队列深度"
+
+msgid "RX Rate"
+msgstr "下行速率"
+
+msgid "Refresh"
+msgstr "立即刷新"
+
+msgid "SoC Model"
+msgstr "SoC 型号"
+
+msgid "Software Flow Offload"
+msgstr "软件流卸载"
+
+msgid "Software Offload Only"
+msgstr "仅启用软件卸载"
+
+msgid "TOPS NPU Tunnel Offload"
+msgstr "TOPS NPU 隧道卸载"
+
+msgid "TX Offloaded Packets"
+msgstr "TX 卸载包数"
+
+msgid "TX Queue Depth"
+msgstr "TX 队列深度"
+
+msgid "TX Rate"
+msgstr "上行速率"
+
+msgid "TX Ring Full Count"
+msgstr "TX Ring 满计数"
+
+msgid "Target"
+msgstr "端口 / 对象"
+
+msgid "Total RX / TX"
+msgstr "累计收 / 发"
+
+msgid "Unknown"
+msgstr "未知"
+
+msgid "Utilization"
+msgstr "使用率"
+
+msgid "Version"
+msgstr "版本"
+
+msgid "WED Wireless Offload"
+msgstr "WED 无线加速"
+
+msgid "WED Wireless Offload Queues"
+msgstr "WED 无线卸载队列"
+
+msgid "Wireless WDMA"
+msgstr "无线 WDMA"
+
+msgid "QDMA free queue exhausted; indicates severe TX congestion or buffer pool starvation."
+msgstr "QDMA 空闲队列耗尽，通常表示发送严重拥塞或缓冲池回收异常。"
+
+msgid "Hardware TCP segmentation offload failure; may indicate TX descriptor or queue anomaly."
+msgstr "硬件 TCP 分段卸载失败，可能存在发送描述符或队列异常。"
+
+msgid "Illegal TSO descriptor or malformed segmentation parameters detected."
+msgstr "检测到非法 TSO 描述符或异常分段参数。"
+
+msgid "Packet memory alignment mismatch during hardware TSO processing."
+msgstr "硬件 TSO 处理时发生数据包内存地址未对齐。"
+
+msgid "Frame Engine receive FIFO overflow; indicates hardware-level RX packet drops."
+msgstr "帧引擎接收 FIFO 上溢，存在硬件级收包丢弃。"
+
+msgid "Frame Engine receive FIFO underflow; indicates abnormal DMA read timing."
+msgstr "帧引擎接收 FIFO 下溢，可能存在 DMA 读取时序异常。"
+
+msgid "Forced Frame Engine reset triggered manually or by watchdog recovery."
+msgstr "手动或看门狗触发的帧引擎强制复位次数。"
+
+msgid "Warm resets triggered at runtime for datapath stall recovery; should remain 0."
+msgstr "运行期因数据面卡死触发的热复位次数，正常应为 0。"
+
+msgid "Cold initializations or full resets; 1 is normal after system boot."
+msgstr "冷启动初始化或完全复位次数，系统开机后为 1 属正常现象。"
+
+msgid "Total abnormal hardware reset count; should remain 0 during stable operation."
+msgstr "累计异常硬件复位总次数，稳定运行时应保持为 0。"

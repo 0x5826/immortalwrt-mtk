@@ -1,0 +1,239 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "464XLAT Offload"
+msgstr ""
+
+msgid "Active"
+msgstr ""
+
+msgid "Active Connections"
+msgstr ""
+
+msgid "Active Tunnels"
+msgstr ""
+
+msgid "Auto Refresh 3s"
+msgstr ""
+
+msgid "Bound Flows"
+msgstr ""
+
+msgid "Capacity"
+msgstr ""
+
+msgid "Connected"
+msgstr ""
+
+msgid "Core Utilization"
+msgstr ""
+
+msgid "Count"
+msgstr ""
+
+msgid "Description"
+msgstr ""
+
+msgid "Disabled"
+msgstr ""
+
+msgid "Disconnected"
+msgstr ""
+
+msgid "Enabled"
+msgstr ""
+
+msgid "Event"
+msgstr ""
+
+msgid "Flow Offload"
+msgstr ""
+
+msgid "Full Duplex"
+msgstr ""
+
+msgid "GMAC Physical Port Throughput"
+msgstr ""
+
+msgid "GMAC Port"
+msgstr ""
+
+msgid "Half Duplex"
+msgstr ""
+
+msgid "Hardware Architecture"
+msgstr ""
+
+msgid "Hardware Bound Flows"
+msgstr ""
+
+msgid "Hardware Diagnostics"
+msgstr ""
+
+msgid "Hardware Error Counters"
+msgstr ""
+
+msgid "Hardware Offload Enabled"
+msgstr ""
+
+msgid "Hardware Offload Ratio"
+msgstr ""
+
+msgid "Hardware Reset Events"
+msgstr ""
+
+msgid "Hardware Subsystems"
+msgstr ""
+
+msgid "Instance"
+msgstr ""
+
+msgid "Kernel Version"
+msgstr ""
+
+msgid "L2 Bridge"
+msgstr ""
+
+msgid "L2 Bridge Offload"
+msgstr ""
+
+msgid "Link Status"
+msgstr ""
+
+msgid "MTK Hardware Status"
+msgstr ""
+
+msgid "Metric"
+msgstr ""
+
+msgid "Module"
+msgstr ""
+
+msgid "No hardware error counters detected."
+msgstr ""
+
+msgid "No hardware reset records available."
+msgstr ""
+
+msgid "Not Attached"
+msgstr ""
+
+msgid "NPU Tunnel Offload"
+msgstr ""
+
+msgid "Offload Engine"
+msgstr ""
+
+msgid "Overview"
+msgstr ""
+
+msgid "PPE Hardware Flow Table"
+msgstr ""
+
+msgid "PPE Hardware Offload"
+msgstr ""
+
+msgid "PPE Instance"
+msgstr ""
+
+msgid "PPPQ Queue Shaping"
+msgstr ""
+
+msgid "Physical Interface"
+msgstr ""
+
+msgid "Platform and Offload Engine"
+msgstr ""
+
+msgid "Power Domains"
+msgstr ""
+
+msgid "RSS Interrupt Distribution"
+msgstr ""
+
+msgid "RX Queue Depth"
+msgstr ""
+
+msgid "RX Rate"
+msgstr ""
+
+msgid "Refresh"
+msgstr ""
+
+msgid "SoC Model"
+msgstr ""
+
+msgid "Software Flow Offload"
+msgstr ""
+
+msgid "Software Offload Only"
+msgstr ""
+
+msgid "TOPS NPU Tunnel Offload"
+msgstr ""
+
+msgid "TX Offloaded Packets"
+msgstr ""
+
+msgid "TX Queue Depth"
+msgstr ""
+
+msgid "TX Rate"
+msgstr ""
+
+msgid "TX Ring Full Count"
+msgstr ""
+
+msgid "Target"
+msgstr ""
+
+msgid "Total RX / TX"
+msgstr ""
+
+msgid "Unknown"
+msgstr ""
+
+msgid "Utilization"
+msgstr ""
+
+msgid "Version"
+msgstr ""
+
+msgid "WED Wireless Offload"
+msgstr ""
+
+msgid "WED Wireless Offload Queues"
+msgstr ""
+
+msgid "Wireless WDMA"
+msgstr ""
+
+msgid "QDMA free queue exhausted; indicates severe TX congestion or buffer pool starvation."
+msgstr ""
+
+msgid "Hardware TCP segmentation offload failure; may indicate TX descriptor or queue anomaly."
+msgstr ""
+
+msgid "Illegal TSO descriptor or malformed segmentation parameters detected."
+msgstr ""
+
+msgid "Packet memory alignment mismatch during hardware TSO processing."
+msgstr ""
+
+msgid "Frame Engine receive FIFO overflow; indicates hardware-level RX packet drops."
+msgstr ""
+
+msgid "Frame Engine receive FIFO underflow; indicates abnormal DMA read timing."
+msgstr ""
+
+msgid "Forced Frame Engine reset triggered manually or by watchdog recovery."
+msgstr ""
+
+msgid "Warm resets triggered at runtime for datapath stall recovery; should remain 0."
+msgstr ""
+
+msgid "Cold initializations or full resets; 1 is normal after system boot."
+msgstr ""
+
+msgid "Total abnormal hardware reset count; should remain 0 during stable operation."
+msgstr ""
