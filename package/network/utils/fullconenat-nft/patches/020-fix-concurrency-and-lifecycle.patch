@@ -1,0 +1,201 @@
+From: Dante <dante@seckv.com>
+Subject: [PATCH] fullconenat-nft: harden GC locking, queue cap and netns lifecycle
+
+Fix four stability and concurrency hazards in nft-fullcone on Linux 6.12+:
+
+1. Avoid triple nested spin_lock_bh() in nf_nat_fullcone_handle_dying_tuples():
+   splice dying_tuple_list to a local list in O(1) and release
+   dying_tuple_list_lock immediately, lock IPv4 and IPv6 mapping tables
+   independently per item, and call cond_resched() every 64 items to prevent
+   soft lockups / RCU stalls under high-rate UDP/DHT bursts.
+2. Cap dying_tuple_list at 16384 pending entries to protect against GFP_ATOMIC
+   memory exhaustion during UDP floods.
+3. Restrict global ct_event_notifier registration/unregistration strictly to
+   init_net so containers/multi-netns cannot unregister the notifier with a
+   mismatched struct net pointer.
+4. Bail out early in nft_fullcone_init() if nf_ct_netns_get() fails so
+   module_refer_count and notifier state never leak.
+
+---
+--- a/src/nf_nat_fullcone.h
++++ b/src/nf_nat_fullcone.h
+@@ -130,7 +130,7 @@
+ 
+ void nf_nat_fullcone_handle_dying_tuples(void);
+ void nf_nat_fullcone_destroy_mappings(void);
+-void nf_nat_fullcone_dying_tuple_list_add(struct list_head *new_dying);
++bool nf_nat_fullcone_dying_tuple_list_add(struct list_head *new_dying);
+ 
+ /*
+  * For [FUTURE] usage
+--- a/src/nf_nat_fullcone.c
++++ b/src/nf_nat_fullcone.c
+@@ -289,17 +289,31 @@
+ 
+ /* non-atomic part end */
+ 
+-void nf_nat_fullcone_dying_tuple_list_add(struct list_head *new_dying)
++#define NF_FULLCONE_MAX_DYING_TUPLES	16384
++#define NF_FULLCONE_GC_BATCH_SIZE	64
++
++static unsigned int dying_tuple_list_count;
++
++bool nf_nat_fullcone_dying_tuple_list_add(struct list_head *new_dying)
+ {
++	bool added = false;
++
+ 	spin_lock_bh(&dying_tuple_list_lock);
+-	list_add(new_dying, &dying_tuple_list);
++	if (dying_tuple_list_count < NF_FULLCONE_MAX_DYING_TUPLES) {
++		list_add(new_dying, &dying_tuple_list);
++		dying_tuple_list_count++;
++		added = true;
++	}
+ 	spin_unlock_bh(&dying_tuple_list_lock);
++
++	return added;
+ }
+ 
+ EXPORT_SYMBOL_GPL(nf_nat_fullcone_dying_tuple_list_add);
+ 
+ void nf_nat_fullcone_handle_dying_tuples(void)
+ {
++	LIST_HEAD(local_list);
+ 	struct list_head *iter, *tmp, *iter_2, *tmp_2;
+ 	struct tuple_list *item;
+ 	struct nf_conntrack_tuple *ct_tuple;
+@@ -307,22 +321,25 @@
+ 	__be32 ip, ext_ip;
+ 	uint16_t port;
+ 	struct nat_mapping_original_tuple *original_tuple_item;
++	unsigned int processed = 0;
+ #if IS_ENABLED(CONFIG_NF_NAT_IPV6) || (IS_ENABLED(CONFIG_IPV6) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 1, 0))
+ 	struct nat_mapping6 *mapping6;
+ 	union nf_inet_addr *ip6, *ext_ip6;
+-	spin_lock_bh(&fullconenat6_lock);
+ #endif
+ 
+-	spin_lock_bh(&fullconenat_lock);
+ 	spin_lock_bh(&dying_tuple_list_lock);
++	list_splice_init(&dying_tuple_list, &local_list);
++	dying_tuple_list_count = 0;
++	spin_unlock_bh(&dying_tuple_list_lock);
+ 
+-	list_for_each_safe(iter, tmp, &dying_tuple_list) {
++	list_for_each_safe(iter, tmp, &local_list) {
+ 		item = list_entry(iter, struct tuple_list, list);
+ 
+ 		/* we dont know the conntrack direction for now so we try in both ways. */
+ 		ct_tuple = &(item->tuple_original);
+ #if IS_ENABLED(CONFIG_NF_NAT_IPV6) || (IS_ENABLED(CONFIG_IPV6) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 1, 0))
+ 		if (ct_tuple->src.l3num == PF_INET6) {
++			spin_lock_bh(&fullconenat6_lock);
+ 			ip6 = &(ct_tuple->src).u3;
+ 			port = be16_to_cpu((ct_tuple->src).u.udp.port);
+ 			ext_ip6 = &item->tuple_reply.dst.u3;
+@@ -345,7 +362,7 @@
+ 			}
+ 
+ 			if (mapping6 == NULL) {
+-				goto next;
++				goto unlock6;
+ 			}
+ 
+ 			/* look for the corresponding out-dated tuple and free it */
+@@ -373,6 +390,8 @@
+ 				     mapping6->port);
+ 				kill_mapping6(mapping6);
+ 			}
++unlock6:
++			spin_unlock_bh(&fullconenat6_lock);
+ 			goto next;
+ 		}
+ 		if (unlikely(ct_tuple->src.l3num != PF_INET))
+@@ -381,6 +400,7 @@
+ #endif
+ 			goto next;
+ 
++		spin_lock_bh(&fullconenat_lock);
+ 		ip = (ct_tuple->src).u3.ip;
+ 		port = be16_to_cpu((ct_tuple->src).u.udp.port);
+ 		ext_ip = item->tuple_reply.dst.u3.ip;
+@@ -403,7 +423,7 @@
+ 		}
+ 
+ 		if (mapping == NULL) {
+-			goto next;
++			goto unlock4;
+ 		}
+ 
+ 		/* look for the corresponding out-dated tuple and free it */
+@@ -431,16 +451,17 @@
+ 			kill_mapping(mapping);
+ 		}
+ 
++unlock4:
++		spin_unlock_bh(&fullconenat_lock);
+ next:
+ 		list_del(&item->list);
+ 		kfree(item);
+-	}
+ 
+-	spin_unlock_bh(&dying_tuple_list_lock);
+-	spin_unlock_bh(&fullconenat_lock);
+-#if IS_ENABLED(CONFIG_NF_NAT_IPV6) || (IS_ENABLED(CONFIG_IPV6) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 1, 0))
+-	spin_unlock_bh(&fullconenat6_lock);
+-#endif
++		if (++processed >= NF_FULLCONE_GC_BATCH_SIZE) {
++			processed = 0;
++			cond_resched();
++		}
++	}
+ }
+ 
+ EXPORT_SYMBOL_GPL(nf_nat_fullcone_handle_dying_tuples);
+--- a/src/nft_ext_fullcone.c
++++ b/src/nft_ext_fullcone.c
+@@ -23,6 +23,7 @@
+ #include <net/netfilter/nf_nat.h>
+ 
+ #include <linux/workqueue.h>
++#include <net/net_namespace.h>
+ 
+ #include "nf_nat_fullcone.h"
+ 
+@@ -106,7 +107,8 @@
+ 	memcpy(&(dying_tuple_item->tuple_original), ct_tuple_original, sizeof(struct nf_conntrack_tuple));
+ 	memcpy(&(dying_tuple_item->tuple_reply), ct_tuple_reply, sizeof(struct nf_conntrack_tuple));
+ 
+-	nf_nat_fullcone_dying_tuple_list_add(&(dying_tuple_item->list));
++	if (!nf_nat_fullcone_dying_tuple_list_add(&(dying_tuple_item->list)))
++		kfree(dying_tuple_item);
+ 
+ 	if (wq != NULL)
+ 		queue_delayed_work(wq, &gc_worker_wk, msecs_to_jiffies(100));
+@@ -144,6 +146,11 @@
+ 	int register_ct_notifier_ret = 0;
+ 
+ 	err = nf_ct_netns_get(ctx->net, ctx->family);
++	if (err < 0)
++		return err;
++
++	if (!net_eq(ctx->net, &init_net))
++		return 0;
+ 
+ 	mutex_lock(&nf_ct_net_event_lock);
+ 
+@@ -245,9 +252,13 @@
+ 
+ static void nft_fullcone_common_destory(const struct nft_ctx *ctx)
+ {
++	if (!net_eq(ctx->net, &init_net))
++		return;
++
+ 	mutex_lock(&nf_ct_net_event_lock);
+ 
+-	module_refer_count--;
++	if (module_refer_count > 0)
++		module_refer_count--;
+ 
+ 	pr_debug("nft_fullcone_common_destory(): module_refer_count is now %d\n", module_refer_count);
+ 
