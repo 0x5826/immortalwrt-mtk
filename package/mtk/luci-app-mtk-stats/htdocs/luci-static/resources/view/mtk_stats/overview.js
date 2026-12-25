@@ -280,7 +280,7 @@ return view.extend({
 					E('div', { 'class': 'th', 'style': 'width:12%' }, _('Version')),
 					E('div', { 'class': 'th mtk-num', 'style': 'width:18%' }, _('TX Offload Rate')),
 					E('div', { 'class': 'th mtk-num', 'style': 'width:18%' }, _('RX Offload Rate')),
-					E('div', { 'class': 'th mtk-num', 'style': 'width:24%' }, _('Total TX / RX')),
+					E('div', { 'class': 'th mtk-num', 'style': 'width:24%' }, _('Total TX / RX Packets')),
 					E('div', { 'class': 'th', 'style': 'width:14%' }, 'AMSDU')
 				])
 			];

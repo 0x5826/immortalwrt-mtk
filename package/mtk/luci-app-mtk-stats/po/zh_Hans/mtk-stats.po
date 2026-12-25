@@ -180,8 +180,8 @@ msgstr "端口 / 对象"
 msgid "Total RX / TX"
 msgstr "累计收 / 发"
 
-msgid "Total TX / RX"
-msgstr "累计发 / 收"
+msgid "Total TX / RX Packets"
+msgstr "累计发 / 收包"
 
 msgid "Utilization"
 msgstr "使用率"

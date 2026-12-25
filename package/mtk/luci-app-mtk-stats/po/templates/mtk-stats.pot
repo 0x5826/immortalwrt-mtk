@@ -178,7 +178,7 @@ msgstr ""
 msgid "Total RX / TX"
 msgstr ""
 
-msgid "Total TX / RX"
+msgid "Total TX / RX Packets"
 msgstr ""
 
 msgid "Utilization"
