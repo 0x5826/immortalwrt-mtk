@@ -487,24 +487,20 @@ function collect_wed_diagnostics(wed_list) {
 			version = 'v1';
 
 		let tx_mib = 0;
-		let tx_wpdma_mib = 0;
 		let tx_qcnt = 0;
 		let tx_cnt = 0;
 		for (let line in split(txinfo, '\n')) {
 			let m1 = match(line, /^WED_WDMA_RX_MIB\([0-9]+\)[ \t]+([0-9a-fA-F]+)/);
 			if (m1) tx_mib += hex(m1[1]);
-			let m1b = match(line, /^WED_WPDMA_TX_MIB\([0-9]+\)[ \t]+([0-9a-fA-F]+)/);
-			if (m1b) tx_wpdma_mib += hex(m1b[1]);
 			let m2 = match(line, /^WED_RING_TX\([0-9]+\)[ \t]+CNT[ \t]+([0-9a-fA-F]+)/);
 			if (m2) tx_cnt += hex(m2[1]);
 			let m3 = match(line, /^WED_RING_TX\([0-9]+\)[ \t]+Qcnt[ \t]+([0-9a-fA-F]+)/);
 			if (m3) tx_qcnt += hex(m3[1]);
 		}
-		if (tx_mib == 0 && tx_wpdma_mib > 0)
-			tx_mib = tx_wpdma_mib;
 
 		let rx_mib = 0;
-		let rx_q2n = 0;
+		let has_rx_q2n = false;
+		let rx_wdma_tx = 0;
 		let rx_qcnt = 0;
 		let rx_cnt = 0;
 		for (let line in split(rxinfo, '\n')) {
@@ -513,12 +509,15 @@ function collect_wed_diagnostics(wed_list) {
 			let m2 = match(line, /^WED_RING_RX_DATA\([0-9]+\)[ \t]+Qcnt[ \t]+([0-9a-fA-F]+)/);
 			if (m2) rx_qcnt += hex(m2[1]);
 			let m3 = match(line, /^WED_RTQM_Q2N_MIB[ \t]+([0-9a-fA-F]+)/);
-			if (m3) rx_q2n += hex(m3[1]);
-			let m4 = match(line, /^WED_WPDMA_RX_D_MIB\([0-9]+\)[ \t]+([0-9a-fA-F]+)/);
-			if (m4) rx_mib += hex(m4[1]);
+			if (m3) {
+				has_rx_q2n = true;
+				rx_mib += hex(m3[1]);
+			}
+			let m4 = match(line, /^WED_WDMA_TX_MIB[ \t]+([0-9a-fA-F]+)/);
+			if (m4) rx_wdma_tx += hex(m4[1]);
 		}
-		if (rx_q2n > 0)
-			rx_mib = rx_q2n;
+		if (!has_rx_q2n)
+			rx_mib = rx_wdma_tx;
 
 		let amsdu_summary = '-';
 		if (amsdu) {
