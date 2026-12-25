@@ -20,7 +20,14 @@ diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/
 index 7123b1a..998ab15 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -8196,6 +8196,7 @@ static const struct mtk_soc_data mt7986_data = {
+@@ -8223,20 +8223,21 @@
+ 	.reg_map = &mt7986_reg_map,
+ 	.ana_rgc3 = 0x128,
+ 	.caps = MT7986_CAPS,
+ 	.hw_features = MTK_HW_FEATURES,
+ 	.required_clks = MT7986_CLKS_BITMAP,
+ 	.required_pctl = false,
+ 	.version = 2,
  	.num_tx_queues = 16,
  	.offload_version = 2,
  	.ppe_num = 2,
@@ -28,7 +35,21 @@ index 7123b1a..998ab15 100644
  	.hash_offset = 4,
  	.has_accounting = true,
  	.foe_entry_size = MTK_FOE_ENTRY_V2_SIZE,
-@@ -8227,6 +8228,7 @@ static const struct mtk_soc_data mt7987_data = {
+ 	.rss_num = 4,
+ 	.tx = {
+ 		DESC_SIZE(struct mtk_tx_dma_v2),
+ 		.dma_max_len = MTK_TX_DMA_BUF_LEN_V2,
+ 		.dma_len_offset = 8,
+ 		.dma_size = MTK_DMA_SIZE(2K),
+ 		.fq_dma_size = MTK_DMA_SIZE(2K),
+@@ -8254,20 +8255,21 @@
+ 	.reg_map = &mt7988_reg_map,
+ 	.ana_rgc3 = 0x128,
+ 	.caps = MT7987_CAPS,
+ 	.hw_features = MTK_HW_FEATURES,
+ 	.required_clks = MT7987_CLKS_BITMAP,
+ 	.required_pctl = false,
+ 	.version = 3,
  	.num_tx_queues = 16,
  	.offload_version = 2,
  	.ppe_num = 2,
@@ -36,7 +57,21 @@ index 7123b1a..998ab15 100644
  	.hash_offset = 4,
  	.has_accounting = true,
  	.foe_entry_size = MTK_FOE_ENTRY_V3_SIZE,
-@@ -8258,6 +8260,7 @@ static const struct mtk_soc_data mt7988_data = {
+ 	.rss_num = 4,
+ 	.tx = {
+ 		DESC_SIZE(struct mtk_tx_dma_v2),
+ 		.dma_max_len = MTK_TX_DMA_BUF_LEN_V2,
+ 		.dma_len_offset = 8,
+ 		.dma_size = MTK_DMA_SIZE(2K),
+ 		.fq_dma_size = MTK_DMA_SIZE(4K),
+@@ -8285,20 +8287,21 @@
+ 	.reg_map = &mt7988_reg_map,
+ 	.ana_rgc3 = 0x128,
+ 	.caps = MT7988_CAPS,
+ 	.hw_features = MTK_HW_FEATURES,
+ 	.required_clks = MT7988_CLKS_BITMAP,
+ 	.required_pctl = false,
+ 	.version = 3,
  	.num_tx_queues = 32,
  	.offload_version = 2,
  	.ppe_num = 3,
@@ -44,6 +79,13 @@ index 7123b1a..998ab15 100644
  	.hash_offset = 4,
  	.has_accounting = true,
  	.foe_entry_size = MTK_FOE_ENTRY_V3_SIZE,
+ 	.rss_num = 4,
+ 	.tx = {
+ 		DESC_SIZE(struct mtk_tx_dma_v2),
+ 		.dma_max_len = MTK_TX_DMA_BUF_LEN_V2,
+ 		.dma_len_offset = 8,
+ 		.dma_size = MTK_DMA_SIZE(2K),
+ 		.fq_dma_size = MTK_DMA_SIZE(4K),
 diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.h b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 index 3165de8..8fcf352 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
