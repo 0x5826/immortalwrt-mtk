@@ -141,8 +141,8 @@ msgstr "电源域"
 msgid "RSS Interrupt Distribution"
 msgstr "RSS 多核中断分布"
 
-msgid "RX Queue Depth"
-msgstr "RX 队列深度"
+msgid "RX Offload Rate"
+msgstr "RX 卸载速率"
 
 msgid "RX Rate"
 msgstr "下行速率"
@@ -165,11 +165,8 @@ msgstr "仅启用软件卸载"
 msgid "TOPS NPU Tunnel Offload"
 msgstr "TOPS NPU 隧道卸载"
 
-msgid "TX Offloaded Packets"
-msgstr "TX 卸载包数"
-
-msgid "TX Queue Depth"
-msgstr "TX 队列深度"
+msgid "TX Offload Rate"
+msgstr "TX 卸载速率"
 
 msgid "TX Rate"
 msgstr "上行速率"
@@ -183,6 +180,9 @@ msgstr "端口 / 对象"
 msgid "Total RX / TX"
 msgstr "累计收 / 发"
 
+msgid "Total TX / RX"
+msgstr "累计发 / 收"
+
 msgid "Utilization"
 msgstr "使用率"
 
@@ -191,9 +191,6 @@ msgstr "版本"
 
 msgid "WED Wireless Offload"
 msgstr "WED 无线加速"
-
-msgid "WED Wireless Offload Queues"
-msgstr "WED 无线卸载队列"
 
 msgid "Wireless WDMA"
 msgstr "无线 WDMA"
@@ -227,3 +224,9 @@ msgstr "冷启动初始化或完全复位次数，系统开机后为 1 属正常
 
 msgid "Total abnormal hardware reset count; should remain 0 during stable operation."
 msgstr "累计异常硬件复位总次数，稳定运行时应保持为 0。"
+
+msgid "WED wireless TX hardware ring backlog; should remain 0, non-zero indicates airtime congestion or SER stall."
+msgstr "WED 无线发送硬件队列瞬时积压深度，正常应为 0，持续非零表示空口拥塞或 SER 卡死。"
+
+msgid "WED wireless RX hardware ring backlog; should remain 0, non-zero indicates RX ring congestion or SER stall."
+msgstr "WED 无线接收硬件队列瞬时积压深度，正常应为 0，持续非零表示接收队列拥塞或 SER 卡死。"

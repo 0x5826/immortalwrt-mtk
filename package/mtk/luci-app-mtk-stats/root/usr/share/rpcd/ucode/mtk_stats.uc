@@ -487,17 +487,24 @@ function collect_wed_diagnostics(wed_list) {
 			version = 'v1';
 
 		let tx_mib = 0;
+		let tx_wpdma_mib = 0;
 		let tx_qcnt = 0;
 		let tx_cnt = 0;
 		for (let line in split(txinfo, '\n')) {
-			let m1 = match(line, /^WED_TX_MIB\([0-9]+\)[ \t]+([0-9a-fA-F]+)/);
+			let m1 = match(line, /^WED_WDMA_RX_MIB\([0-9]+\)[ \t]+([0-9a-fA-F]+)/);
 			if (m1) tx_mib += hex(m1[1]);
+			let m1b = match(line, /^WED_WPDMA_TX_MIB\([0-9]+\)[ \t]+([0-9a-fA-F]+)/);
+			if (m1b) tx_wpdma_mib += hex(m1b[1]);
 			let m2 = match(line, /^WED_RING_TX\([0-9]+\)[ \t]+CNT[ \t]+([0-9a-fA-F]+)/);
 			if (m2) tx_cnt += hex(m2[1]);
 			let m3 = match(line, /^WED_RING_TX\([0-9]+\)[ \t]+Qcnt[ \t]+([0-9a-fA-F]+)/);
 			if (m3) tx_qcnt += hex(m3[1]);
 		}
+		if (tx_mib == 0 && tx_wpdma_mib > 0)
+			tx_mib = tx_wpdma_mib;
 
+		let rx_mib = 0;
+		let rx_q2n = 0;
 		let rx_qcnt = 0;
 		let rx_cnt = 0;
 		for (let line in split(rxinfo, '\n')) {
@@ -505,7 +512,13 @@ function collect_wed_diagnostics(wed_list) {
 			if (m1) rx_cnt += hex(m1[1]);
 			let m2 = match(line, /^WED_RING_RX_DATA\([0-9]+\)[ \t]+Qcnt[ \t]+([0-9a-fA-F]+)/);
 			if (m2) rx_qcnt += hex(m2[1]);
+			let m3 = match(line, /^WED_RTQM_Q2N_MIB[ \t]+([0-9a-fA-F]+)/);
+			if (m3) rx_q2n += hex(m3[1]);
+			let m4 = match(line, /^WED_WPDMA_RX_D_MIB\([0-9]+\)[ \t]+([0-9a-fA-F]+)/);
+			if (m4) rx_mib += hex(m4[1]);
 		}
+		if (rx_q2n > 0)
+			rx_mib = rx_q2n;
 
 		let amsdu_summary = '-';
 		if (amsdu) {
@@ -518,6 +531,7 @@ function collect_wed_diagnostics(wed_list) {
 			name,
 			version,
 			tx_mib,
+			rx_mib,
 			tx_cnt,
 			tx_qcnt,
 			rx_cnt,
@@ -528,7 +542,7 @@ function collect_wed_diagnostics(wed_list) {
 	return results;
 }
 
-function collect_hw_errors() {
+function collect_hw_errors(wed_diag) {
 	let errors = [];
 
 	let tx_full = parse_tx_full_cnt();
@@ -539,6 +553,25 @@ function collect_hw_errors() {
 			metric: 'TX Ring Full',
 			value: tx_full
 		});
+	}
+
+	for (let w in (wed_diag || [])) {
+		if (w.tx_qcnt > 0) {
+			push(errors, {
+				module: 'WED',
+				target: w.name,
+				metric: 'TX Queue Backlog',
+				value: w.tx_qcnt + ' / ' + w.tx_cnt
+			});
+		}
+		if (w.rx_qcnt > 0) {
+			push(errors, {
+				module: 'WED',
+				target: w.name,
+				metric: 'RX Queue Backlog',
+				value: w.rx_qcnt + ' / ' + w.rx_cnt
+			});
+		}
 	}
 
 	let esw = readfile('/sys/kernel/debug/mtketh/esw_cnt');
@@ -655,6 +688,7 @@ const methods = {
 					max: read_int('/proc/sys/net/netfilter/nf_conntrack_max', 0)
 				},
 				ppe,
+				wed: length(wed_list) > 0 ? collect_wed_diagnostics(wed_list) : [],
 				interfaces: collect_interfaces(CACHED_GDM_PPE_MAP),
 				subsystems: {
 					wed_count: length(wed_list),
@@ -672,10 +706,22 @@ const methods = {
 	get_diagnostics: {
 		call: function() {
 			let wed_list = detect_wed_list();
+			let wed = collect_wed_diagnostics(wed_list);
+			let reset_events = collect_reset_events();
+			if (length(wed) > 0) {
+				let wed_tx_q = 0;
+				let wed_rx_q = 0;
+				for (let w in wed) {
+					wed_tx_q += w.tx_qcnt;
+					wed_rx_q += w.rx_qcnt;
+				}
+				push(reset_events, { event: 'WED TX Backlog', count: wed_tx_q });
+				push(reset_events, { event: 'WED RX Backlog', count: wed_rx_q });
+			}
 			return {
-				wed: collect_wed_diagnostics(wed_list),
-				errors: collect_hw_errors(),
-				reset_events: collect_reset_events()
+				wed,
+				errors: collect_hw_errors(wed),
+				reset_events
 			};
 		}
 	}

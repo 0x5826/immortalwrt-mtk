@@ -139,7 +139,7 @@ msgstr ""
 msgid "RSS Interrupt Distribution"
 msgstr ""
 
-msgid "RX Queue Depth"
+msgid "RX Offload Rate"
 msgstr ""
 
 msgid "RX Rate"
@@ -163,10 +163,7 @@ msgstr ""
 msgid "TOPS NPU Tunnel Offload"
 msgstr ""
 
-msgid "TX Offloaded Packets"
-msgstr ""
-
-msgid "TX Queue Depth"
+msgid "TX Offload Rate"
 msgstr ""
 
 msgid "TX Rate"
@@ -181,6 +178,9 @@ msgstr ""
 msgid "Total RX / TX"
 msgstr ""
 
+msgid "Total TX / RX"
+msgstr ""
+
 msgid "Utilization"
 msgstr ""
 
@@ -188,9 +188,6 @@ msgid "Version"
 msgstr ""
 
 msgid "WED Wireless Offload"
-msgstr ""
-
-msgid "WED Wireless Offload Queues"
 msgstr ""
 
 msgid "Wireless WDMA"
@@ -224,4 +221,10 @@ msgid "Cold initializations or full resets; 1 is normal after system boot."
 msgstr ""
 
 msgid "Total abnormal hardware reset count; should remain 0 during stable operation."
+msgstr ""
+
+msgid "WED wireless TX hardware ring backlog; should remain 0, non-zero indicates airtime congestion or SER stall."
+msgstr ""
+
+msgid "WED wireless RX hardware ring backlog; should remain 0, non-zero indicates RX ring congestion or SER stall."
 msgstr ""

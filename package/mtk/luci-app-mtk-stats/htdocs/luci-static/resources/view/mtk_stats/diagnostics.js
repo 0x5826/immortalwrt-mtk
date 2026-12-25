@@ -36,7 +36,9 @@ function getResetEventDesc(eventName) {
 		'Force': _('Forced Frame Engine reset triggered manually or by watchdog recovery.'),
 		'Warm Cnt': _('Warm resets triggered at runtime for datapath stall recovery; should remain 0.'),
 		'Cold Cnt': _('Cold initializations or full resets; 1 is normal after system boot.'),
-		'Total Cnt': _('Total abnormal hardware reset count; should remain 0 during stable operation.')
+		'Total Cnt': _('Total abnormal hardware reset count; should remain 0 during stable operation.'),
+		'WED TX Backlog': _('WED wireless TX hardware ring backlog; should remain 0, non-zero indicates airtime congestion or SER stall.'),
+		'WED RX Backlog': _('WED wireless RX hardware ring backlog; should remain 0, non-zero indicates RX ring congestion or SER stall.')
 	};
 	return map[eventName] || '-';
 }
@@ -49,38 +51,8 @@ return view.extend({
 
 	buildDiagnosticsNodes: function(data) {
 		var sections = [];
-		var wedList = (data && Array.isArray(data.wed)) ? data.wed : [];
 		var errors = (data && Array.isArray(data.errors)) ? data.errors : [];
 		var resets = (data && Array.isArray(data.reset_events)) ? data.reset_events : [];
-
-		/* WED Queues */
-		if (wedList.length > 0) {
-			var wedRows = [
-				E('div', { 'class': 'tr table-titles' }, [
-					E('div', { 'class': 'th' }, _('Instance')),
-					E('div', { 'class': 'th' }, _('Version')),
-					E('div', { 'class': 'th mtk-num' }, _('TX Offloaded Packets')),
-					E('div', { 'class': 'th mtk-num' }, _('TX Queue Depth')),
-					E('div', { 'class': 'th mtk-num' }, _('RX Queue Depth')),
-					E('div', { 'class': 'th' }, 'AMSDU')
-				])
-			];
-			for (var i = 0; i < wedList.length; i++) {
-				var w = wedList[i];
-				wedRows.push(E('div', { 'class': 'tr' }, [
-					E('div', { 'class': 'td' }, makeBadge(w.name, 'info')),
-					E('div', { 'class': 'td mtk-mono' }, w.version),
-					E('div', { 'class': 'td mtk-num mtk-rate' }, String(w.tx_mib)),
-					E('div', { 'class': 'td mtk-num' }, w.tx_qcnt + ' / ' + w.tx_cnt),
-					E('div', { 'class': 'td mtk-num' }, w.rx_qcnt + ' / ' + w.rx_cnt),
-					E('div', { 'class': 'td' }, w.amsdu || '-')
-				]));
-			}
-			sections.push(E('div', { 'class': 'mtk-card' }, [
-				E('div', { 'class': 'mtk-card-title' }, _('WED Wireless Offload Queues')),
-				E('div', { 'class': 'table mtk-table' }, wedRows)
-			]));
-		}
 
 		/* Hardware Error Counters */
 		var errBody;

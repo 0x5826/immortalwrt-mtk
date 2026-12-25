@@ -48,6 +48,28 @@ function formatRate(bytesDelta, msDelta) {
 	return bps.toFixed(0) + ' bps';
 }
 
+function formatPps(pktsDelta, msDelta) {
+	if (msDelta <= 0 || pktsDelta < 0)
+		return '-';
+	var pps = (pktsDelta * 1000) / msDelta;
+	if (pps >= 1e6)
+		return (pps / 1e6).toFixed(2) + ' Mpps';
+	if (pps >= 1e3)
+		return (pps / 1e3).toFixed(1) + ' kpps';
+	return pps.toFixed(0) + ' pps';
+}
+
+function formatPackets(pkts) {
+	var v = Number(pkts) || 0;
+	if (v >= 1e9)
+		return (v / 1e9).toFixed(2) + 'G';
+	if (v >= 1e6)
+		return (v / 1e6).toFixed(2) + 'M';
+	if (v >= 1e3)
+		return (v / 1e3).toFixed(1) + 'K';
+	return String(Math.round(v));
+}
+
 function formatPct(num, den) {
 	if (!den || den <= 0)
 		return '0.0%';
@@ -104,10 +126,11 @@ function updateLinkBadge(el, iface) {
 
 function getLayoutKey(data) {
 	var ppeLen = (data.ppe && Array.isArray(data.ppe.items)) ? data.ppe.items.length : 0;
+	var wedNames = Array.isArray(data.wed) ? data.wed.map(function(x) { return x.name; }).join(',') : '';
 	var ifNames = Array.isArray(data.interfaces) ? data.interfaces.map(function(x) { return x.name; }).join(',') : '';
 	var rssLen = Array.isArray(data.rss) ? data.rss.length : 0;
 	var hasNpu = data.npu ? '1' : '0';
-	return ppeLen + '|' + ifNames + '|' + rssLen + '|' + hasNpu;
+	return ppeLen + '|' + wedNames + '|' + ifNames + '|' + rssLen + '|' + hasNpu;
 }
 
 return view.extend({
@@ -127,6 +150,7 @@ return view.extend({
 	buildSkeleton: function(caps, data) {
 		var refs = {
 			ppeRows: {},
+			wedRows: {},
 			ifRows: {},
 			rssRows: []
 		};
@@ -246,6 +270,46 @@ return view.extend({
 				E('div', { 'class': 'table mtk-table mtk-table-fixed' }, ppeRows)
 			])
 		]));
+
+		/* WED Wireless Offload (only rendered when WED instances are attached) */
+		var wedItems = Array.isArray(data.wed) ? data.wed : [];
+		if (wedItems.length > 0) {
+			var wedRows = [
+				E('div', { 'class': 'tr table-titles' }, [
+					E('div', { 'class': 'th', 'style': 'width:14%' }, _('Instance')),
+					E('div', { 'class': 'th', 'style': 'width:12%' }, _('Version')),
+					E('div', { 'class': 'th mtk-num', 'style': 'width:18%' }, _('TX Offload Rate')),
+					E('div', { 'class': 'th mtk-num', 'style': 'width:18%' }, _('RX Offload Rate')),
+					E('div', { 'class': 'th mtk-num', 'style': 'width:24%' }, _('Total TX / RX')),
+					E('div', { 'class': 'th', 'style': 'width:14%' }, 'AMSDU')
+				])
+			];
+			for (var wi = 0; wi < wedItems.length; wi++) {
+				var w = wedItems[wi];
+				var wRef = {
+					version: E('div', { 'class': 'td mtk-mono' }, w.version || '-'),
+					txRate: E('div', { 'class': 'td mtk-num mtk-rate' }, '-'),
+					rxRate: E('div', { 'class': 'td mtk-num mtk-rate' }, '-'),
+					total: E('div', { 'class': 'td mtk-num mtk-rate' }, '0 / 0'),
+					amsdu: E('div', { 'class': 'td' }, '-')
+				};
+				refs.wedRows[w.name] = wRef;
+				wedRows.push(E('div', { 'class': 'tr' }, [
+					E('div', { 'class': 'td' }, makeBadge(w.name, 'info')),
+					wRef.version,
+					wRef.txRate,
+					wRef.rxRate,
+					wRef.total,
+					wRef.amsdu
+				]));
+			}
+			sections.push(E('div', { 'class': 'mtk-card' }, [
+				E('div', { 'class': 'mtk-card-title' }, _('WED Wireless Offload')),
+				E('div', { 'class': 'mtk-table-scroll' }, [
+					E('div', { 'class': 'table mtk-table mtk-table-fixed' }, wedRows)
+				])
+			]));
+		}
 
 		/* GMAC Physical Port Throughput */
 		var ifaces = Array.isArray(data.interfaces) ? data.interfaces : [];
@@ -423,6 +487,29 @@ return view.extend({
 				r.udp.textContent = String(item.udp || 0);
 				r.wdma.textContent = String(item.wdma);
 			}
+		}
+
+		var prevWedMap = {};
+		if (prev && Array.isArray(prev.wed)) {
+			for (var pk = 0; pk < prev.wed.length; pk++)
+				prevWedMap[prev.wed[pk].name] = prev.wed[pk];
+		}
+
+		var wedItems = Array.isArray(data.wed) ? data.wed : [];
+		for (var wi = 0; wi < wedItems.length; wi++) {
+			var w = wedItems[wi];
+			var wRef = refs.wedRows[w.name];
+			if (!wRef)
+				continue;
+			var pw = prevWedMap[w.name];
+			var txMib = Number(w.tx_mib) || 0;
+			var rxMib = Number(w.rx_mib) || 0;
+			wRef.version.textContent = w.version || '-';
+			wRef.txRate.textContent = (pw && dtMs > 0) ? formatPps(txMib - (Number(pw.tx_mib) || 0), dtMs) : '-';
+			wRef.rxRate.textContent = (pw && dtMs > 0) ? formatPps(rxMib - (Number(pw.rx_mib) || 0), dtMs) : '-';
+			wRef.total.textContent = formatPackets(txMib) + ' / ' + formatPackets(rxMib);
+			wRef.total.title = 'TX: ' + txMib + ' / RX: ' + rxMib;
+			wRef.amsdu.textContent = w.amsdu || '-';
 		}
 
 		var ctCount = (data.conntrack && data.conntrack.count) || 0;
