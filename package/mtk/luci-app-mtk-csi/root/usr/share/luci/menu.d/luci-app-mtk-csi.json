@@ -1,0 +1,28 @@
+{
+	"admin/status/mtk_csi": {
+		"title": "Wi-Fi Sensing",
+		"order": 26,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-mtk-csi" ]
+		}
+	},
+	"admin/status/mtk_csi/monitor": {
+		"title": "Monitor",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "mtk_csi/monitor"
+		}
+	},
+	"admin/status/mtk_csi/config": {
+		"title": "Settings",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "mtk_csi/config"
+		}
+	}
+}

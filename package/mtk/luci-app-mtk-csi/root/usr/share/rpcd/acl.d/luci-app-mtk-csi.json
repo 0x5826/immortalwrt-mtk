@@ -1,0 +1,23 @@
+{
+	"luci-app-mtk-csi": {
+		"description": "Grant access to MediaTek Wi-Fi CSI sensing control and status",
+		"read": {
+			"uci": [ "mtk_csi" ],
+			"ubus": {
+				"luci.mtk_csi": [
+					"get_status",
+					"get_env"
+				]
+			}
+		},
+		"write": {
+			"uci": [ "mtk_csi" ],
+			"ubus": {
+				"luci.mtk_csi": [
+					"toggle",
+					"calibrate"
+				]
+			}
+		}
+	}
+}

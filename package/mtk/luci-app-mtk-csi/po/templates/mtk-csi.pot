@@ -1,0 +1,188 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Wi-Fi Sensing"
+msgstr ""
+
+msgid "Monitor"
+msgstr ""
+
+msgid "Settings"
+msgstr ""
+
+msgid "Wi-Fi Sensing Settings"
+msgstr ""
+
+msgid "General Settings"
+msgstr ""
+
+msgid "Service Status"
+msgstr ""
+
+msgid "Running"
+msgstr ""
+
+msgid "Unmanaged"
+msgstr ""
+
+msgid "Stopped"
+msgstr ""
+
+msgid "Enable Sensing"
+msgstr ""
+
+msgid "Disable Sensing"
+msgstr ""
+
+msgid "Calibrate Baseline"
+msgstr ""
+
+msgid "Calibrating"
+msgstr ""
+
+msgid "Current Activity"
+msgstr ""
+
+msgid "Activity Level"
+msgstr ""
+
+msgid "Signal and Rate"
+msgstr ""
+
+msgid "Bandwidth and Antennas"
+msgstr ""
+
+msgid "Activity Curve"
+msgstr ""
+
+msgid "Recent Events"
+msgstr ""
+
+msgid "Time"
+msgstr ""
+
+msgid "Previous State"
+msgstr ""
+
+msgid "New State"
+msgstr ""
+
+msgid "No Activity"
+msgstr ""
+
+msgid "Slight Activity"
+msgstr ""
+
+msgid "Moving"
+msgstr ""
+
+msgid "Rapid Activity"
+msgstr ""
+
+msgid "Waiting for CSI samples"
+msgstr ""
+
+msgid "No state transitions recorded"
+msgstr ""
+
+msgid "Interface"
+msgstr ""
+
+msgid "Configured Interface"
+msgstr ""
+
+msgid "Target MAC"
+msgstr ""
+
+msgid "All Associated"
+msgstr ""
+
+msgid "Baseline"
+msgstr ""
+
+msgid "Calibrated"
+msgstr ""
+
+msgid "Default"
+msgstr ""
+
+msgid "Frames"
+msgstr ""
+
+msgid "Failed to switch sensing state. Check wireless AP interface."
+msgstr ""
+
+msgid "Sensing daemon is not running."
+msgstr ""
+
+msgid "Baseline calibration started. Keep room still for 8 seconds."
+msgstr ""
+
+msgid "Current mt7915 wireless driver does not expose CSI debugfs interface."
+msgstr ""
+
+msgid "Wireless Interface"
+msgstr ""
+
+msgid "No active AP interface found"
+msgstr ""
+
+msgid "Target Station MAC"
+msgstr ""
+
+msgid "Bind a stationary Wi-Fi device for best accuracy. Leave empty to monitor all associated stations."
+msgstr ""
+
+msgid "Active Probe IP"
+msgstr ""
+
+msgid "Optional IP address of the stationary target device for periodic ICMP keepalive probes."
+msgstr ""
+
+msgid "Enable Active Probe"
+msgstr ""
+
+msgid "Send lightweight ICMP probes to maintain a steady CSI sampling rate when the target device is idle."
+msgstr ""
+
+msgid "Sampling Rate"
+msgstr ""
+
+msgid "Detection Sensitivity"
+msgstr ""
+
+msgid "Low"
+msgstr ""
+
+msgid "Medium"
+msgstr ""
+
+msgid "High"
+msgstr ""
+
+msgid "Slight Activity Threshold"
+msgstr ""
+
+msgid "Moving Threshold"
+msgstr ""
+
+msgid "Rapid Activity Threshold"
+msgstr ""
+
+msgid "Leave empty to use auto-calibrated threshold."
+msgstr ""
+
+msgid "Auto"
+msgstr ""
+
+msgid "Webhook URL"
+msgstr ""
+
+msgid "Optional HTTP or HTTPS endpoint to receive JSON POST notifications on walking or sudden motion events."
+msgstr ""
+
+msgid "Webhook Cooldown"
+msgstr ""
+
+msgid "Minimum interval in seconds between consecutive webhook alerts."
+msgstr ""

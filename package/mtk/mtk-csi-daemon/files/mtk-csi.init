@@ -1,0 +1,62 @@
+#!/bin/sh /etc/rc.common
+
+START=96
+STOP=10
+USE_PROCD=1
+
+PROG=/usr/sbin/mtk-csi-daemon
+
+start_service() {
+	local enabled iface target_mac target_ip probe_enabled sample_hz sensitivity webhook_url webhook_cooldown
+	local motion_th active_th surge_th
+
+	config_load mtk_csi
+	config_get_bool enabled main enabled 0
+	[ "$enabled" -eq 1 ] || return 0
+
+	config_get iface main iface ""
+	[ -n "$iface" ] || return 0
+
+	config_get target_mac main target_mac ""
+	config_get target_ip main target_ip ""
+	config_get_bool probe_enabled main probe_enabled 1
+	config_get sample_hz main sample_hz 20
+	config_get sensitivity main sensitivity "medium"
+	config_get motion_th main motion_th ""
+	config_get active_th main active_th ""
+	config_get surge_th main surge_th ""
+	config_get webhook_url main webhook_url ""
+	config_get webhook_cooldown main webhook_cooldown 30
+
+	procd_open_instance
+	procd_set_param command "$PROG" \
+		-i "$iface" \
+		-r "$sample_hz" \
+		-s "$sensitivity" \
+		-c "$webhook_cooldown"
+	[ -n "$target_mac" ] && procd_append_param command -m "$target_mac"
+	if [ "$probe_enabled" -eq 1 ]; then
+		if [ -n "$target_ip" ]; then
+			procd_append_param command -p "$target_ip"
+		else
+			procd_append_param command -P
+		fi
+	fi
+	[ -n "$motion_th" ] && procd_append_param command -x "$motion_th"
+	[ -n "$active_th" ] && procd_append_param command -y "$active_th"
+	[ -n "$surge_th" ] && procd_append_param command -z "$surge_th"
+	[ -n "$webhook_url" ] && procd_append_param command -w "$webhook_url"
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+reload_service() {
+	stop
+	start
+}
+
+service_triggers() {
+	procd_add_reload_trigger "mtk_csi"
+}

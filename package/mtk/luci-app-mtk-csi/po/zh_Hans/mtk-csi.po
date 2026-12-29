@@ -1,0 +1,190 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh_Hans\n"
+
+msgid "Wi-Fi Sensing"
+msgstr "无线感知"
+
+msgid "Monitor"
+msgstr "实时监测"
+
+msgid "Settings"
+msgstr "参数配置"
+
+msgid "Wi-Fi Sensing Settings"
+msgstr "无线感知配置"
+
+msgid "General Settings"
+msgstr "基本设置"
+
+msgid "Service Status"
+msgstr "服务状态"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Unmanaged"
+msgstr "未受管"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "Enable Sensing"
+msgstr "开启感知"
+
+msgid "Disable Sensing"
+msgstr "关闭感知"
+
+msgid "Calibrate Baseline"
+msgstr "标定静默基线"
+
+msgid "Calibrating"
+msgstr "标定中"
+
+msgid "Current Activity"
+msgstr "当前状态"
+
+msgid "Activity Level"
+msgstr "波动强度"
+
+msgid "Signal and Rate"
+msgstr "信号与采样率"
+
+msgid "Bandwidth and Antennas"
+msgstr "频宽与天线"
+
+msgid "Activity Curve"
+msgstr "实时波动曲线"
+
+msgid "Recent Events"
+msgstr "最近状态变更"
+
+msgid "Time"
+msgstr "时间"
+
+msgid "Previous State"
+msgstr "原状态"
+
+msgid "New State"
+msgstr "新状态"
+
+msgid "No Activity"
+msgstr "静止状态"
+
+msgid "Slight Activity"
+msgstr "轻微活动"
+
+msgid "Moving"
+msgstr "明显移动"
+
+msgid "Rapid Activity"
+msgstr "剧烈活动"
+
+msgid "Waiting for CSI samples"
+msgstr "等待 CSI 采样数据"
+
+msgid "No state transitions recorded"
+msgstr "暂无状态变更记录"
+
+msgid "Interface"
+msgstr "接口"
+
+msgid "Configured Interface"
+msgstr "已配置接口"
+
+msgid "Target MAC"
+msgstr "目标 MAC"
+
+msgid "All Associated"
+msgstr "全部已关联设备"
+
+msgid "Baseline"
+msgstr "静默基线"
+
+msgid "Calibrated"
+msgstr "已标定"
+
+msgid "Default"
+msgstr "默认值"
+
+msgid "Frames"
+msgstr "累计帧数"
+
+msgid "Failed to switch sensing state. Check wireless AP interface."
+msgstr "切换感知状态失败，请检查无线 AP 接口是否在线。"
+
+msgid "Sensing daemon is not running."
+msgstr "感知守护进程未运行。"
+
+msgid "Baseline calibration started. Keep room still for 8 seconds."
+msgstr "已开始静默基线标定，请保持环境静止 8 秒。"
+
+msgid "Current mt7915 wireless driver does not expose CSI debugfs interface."
+msgstr "当前 mt7915 无线驱动未启用 CSI 接口。"
+
+msgid "Wireless Interface"
+msgstr "监听无线接口"
+
+msgid "No active AP interface found"
+msgstr "未检测到在线无线 AP 接口"
+
+msgid "Target Station MAC"
+msgstr "目标设备 MAC"
+
+msgid "Bind a stationary Wi-Fi device for best accuracy. Leave empty to monitor all associated stations."
+msgstr "建议绑定位置固定的无线设备以获得最高准确度；留空则监测该接口全部已关联客户端。"
+
+msgid "Active Probe IP"
+msgstr "主动探测目标 IP"
+
+msgid "Optional IP address of the stationary target device for periodic ICMP keepalive probes."
+msgstr "可选填写固定目标设备的 IPv4 地址，用于定时发送轻量 ICMP 探测维持采样率。"
+
+msgid "Enable Active Probe"
+msgstr "启用主动保活探测"
+
+msgid "Send lightweight ICMP probes to maintain a steady CSI sampling rate when the target device is idle."
+msgstr "目标设备静默时定时发送极小 ICMP 探测包，保持稳定的 CSI 采样频率。"
+
+msgid "Sampling Rate"
+msgstr "采样频率"
+
+msgid "Detection Sensitivity"
+msgstr "检测灵敏度"
+
+msgid "Low"
+msgstr "低"
+
+msgid "Medium"
+msgstr "中"
+
+msgid "High"
+msgstr "高"
+
+msgid "Slight Activity Threshold"
+msgstr "轻微活动阈值"
+
+msgid "Moving Threshold"
+msgstr "明显移动阈值"
+
+msgid "Rapid Activity Threshold"
+msgstr "剧烈活动阈值"
+
+msgid "Leave empty to use auto-calibrated threshold."
+msgstr "留空则按自动标定结果生效。"
+
+msgid "Auto"
+msgstr "自动"
+
+msgid "Webhook URL"
+msgstr "Webhook 地址"
+
+msgid "Optional HTTP or HTTPS endpoint to receive JSON POST notifications on walking or sudden motion events."
+msgstr "可选填写 HTTP 或 HTTPS 地址，在检测到人员走动或突发异动时异步发送 JSON 通知。"
+
+msgid "Webhook Cooldown"
+msgstr "Webhook 冷却时间"
+
+msgid "Minimum interval in seconds between consecutive webhook alerts."
+msgstr "两次 Webhook 告警之间的最小间隔秒数。"
