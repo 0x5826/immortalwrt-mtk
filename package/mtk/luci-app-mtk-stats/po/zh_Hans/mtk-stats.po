@@ -230,3 +230,30 @@ msgstr "WED 无线发送硬件队列瞬时积压深度，正常应为 0，持续
 
 msgid "WED wireless RX hardware ring backlog; should remain 0, non-zero indicates RX ring congestion or SER stall."
 msgstr "WED 无线接收硬件队列瞬时积压深度，正常应为 0，持续非零表示接收队列拥塞或 SER 卡死。"
+
+msgid "Settings"
+msgstr "设置"
+
+msgid "MTK Hardware Settings"
+msgstr "MTK 硬件加速设置"
+
+msgid "Configure runtime MediaTek hardware offload parameters. Changes are applied immediately and persisted across reboots."
+msgstr "配置 MediaTek 硬件加速运行时参数，保存后立即生效并在重启后自动保持。"
+
+msgid "PPE Offload Tuning"
+msgstr "PPE 卸载调优"
+
+msgid "Current Active Threshold"
+msgstr "当前内核生效门槛"
+
+msgid "Not supported by current kernel"
+msgstr "当前内核不支持该参数"
+
+msgid "Unknown"
+msgstr "未知"
+
+msgid "PPE Bind Rate Threshold"
+msgstr "PPE 入表速率门槛"
+
+msgid "Minimum packet rate per flow required to enter PPE hardware offload (1 to 1000 pps). Lowering to 10-15 helps dual-core MT7981 offload medium-rate concurrent flows sooner; quad-core MT7986/MT7988 can keep 15-30."
+msgstr "单条流进入 PPE 硬件加速所需的最低包速率（1–1000 pps）。双核 MT7981 建议设为 10–15 以加速中速并发流卸载，四核 MT7986/MT7988 保持 15–30 即可。"

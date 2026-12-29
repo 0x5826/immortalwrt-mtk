@@ -723,6 +723,19 @@ const methods = {
 				reset_events
 			};
 		}
+	},
+
+	get_settings: {
+		call: function() {
+			let br_path = '/sys/kernel/debug/mtk_ppe/bind_rate';
+			let supported = exists(br_path);
+			return {
+				soc_id: CACHED_SOC.soc_id,
+				cpu_count: CACHED_CPU_COUNT,
+				ppe_bind_rate_supported: supported,
+				ppe_bind_rate_live: supported ? read_int(br_path, null) : null
+			};
+		}
 	}
 };
 

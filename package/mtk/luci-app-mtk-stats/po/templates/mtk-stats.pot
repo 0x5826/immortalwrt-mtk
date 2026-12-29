@@ -228,3 +228,30 @@ msgstr ""
 
 msgid "WED wireless RX hardware ring backlog; should remain 0, non-zero indicates RX ring congestion or SER stall."
 msgstr ""
+
+msgid "Settings"
+msgstr ""
+
+msgid "MTK Hardware Settings"
+msgstr ""
+
+msgid "Configure runtime MediaTek hardware offload parameters. Changes are applied immediately and persisted across reboots."
+msgstr ""
+
+msgid "PPE Offload Tuning"
+msgstr ""
+
+msgid "Current Active Threshold"
+msgstr ""
+
+msgid "Not supported by current kernel"
+msgstr ""
+
+msgid "Unknown"
+msgstr ""
+
+msgid "PPE Bind Rate Threshold"
+msgstr ""
+
+msgid "Minimum packet rate per flow required to enter PPE hardware offload (1 to 1000 pps). Lowering to 10-15 helps dual-core MT7981 offload medium-rate concurrent flows sooner; quad-core MT7986/MT7988 can keep 15-30."
+msgstr ""

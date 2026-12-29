@@ -1,0 +1,2 @@
+config settings 'ppe'
+	option bind_rate '30'

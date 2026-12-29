@@ -1,0 +1,36 @@
+#!/bin/sh /etc/rc.common
+
+START=96
+USE_PROCD=1
+
+apply_ppe_bind_rate() {
+	local rate
+	local node="/sys/kernel/debug/mtk_ppe/bind_rate"
+
+	[ -w "$node" ] || return 0
+
+	config_load mtk_stats
+	config_get rate ppe bind_rate "30"
+
+	case "$rate" in
+		''|*[!0-9]*)
+			return 0
+			;;
+	esac
+
+	if [ "$rate" -ge 1 ] && [ "$rate" -le 1000 ]; then
+		printf '%s\n' "$rate" > "$node" 2>/dev/null || true
+	fi
+}
+
+start_service() {
+	apply_ppe_bind_rate
+}
+
+reload_service() {
+	apply_ppe_bind_rate
+}
+
+service_triggers() {
+	procd_add_reload_trigger "mtk_stats"
+}

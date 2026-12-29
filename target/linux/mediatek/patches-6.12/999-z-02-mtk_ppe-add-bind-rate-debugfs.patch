@@ -1,0 +1,130 @@
+From: dante <dante@seckv.com>
+Subject: [PATCH] net: ethernet: mtk_ppe: add bind_rate debugfs node
+
+Add /sys/kernel/debug/mtk_ppe/bind_rate (default 30, valid range 1..1000)
+to allow runtime tuning of the MTK_PPE_BIND_RATE hardware admission
+threshold across all PPE engines without rebuilding the kernel. The
+configured value is stored in struct mtk_ppe so it persists across PPE
+restarts.
+
+---
+--- a/drivers/net/ethernet/mediatek/mtk_ppe.h
++++ b/drivers/net/ethernet/mediatek/mtk_ppe.h
+@@ -372,6 +372,7 @@ struct mtk_ppe {
+ 	char dirname[5];
+ 	bool accounting;
+ 	u8 hash_mode;
++	u16 bind_rate;
+ 
+ 	void *foe_table;
+ 	dma_addr_t foe_phys;
+@@ -467,5 +468,6 @@ bool mtk_flow_entry_match(struct mtk_eth
+ 			  struct mtk_foe_entry *data, int len);
+ void mtk_flow_offload_teardown_by_tnl(struct mtk_eth *eth, u32 mode, int id);
+ u32 ppe_m32(struct mtk_ppe *ppe, u32 reg, u32 mask, u32 set);
++void mtk_ppe_set_bind_rate(struct mtk_ppe *ppe, u16 rate);
+ 
+ #endif
+--- a/drivers/net/ethernet/mediatek/mtk_ppe.c
++++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
+@@ -1547,7 +1547,10 @@ void mtk_ppe_start(struct mtk_ppe *ppe)
+ 	      FIELD_PREP(MTK_PPE_BIND_LIMIT1_NON_L4, 1);
+ 	ppe_w32(ppe, MTK_PPE_BIND_LIMIT1, val);
+ 
+-	val = FIELD_PREP(MTK_PPE_BIND_RATE_BIND, 30) |
++	if (!ppe->bind_rate)
++		ppe->bind_rate = 30;
++
++	val = FIELD_PREP(MTK_PPE_BIND_RATE_BIND, ppe->bind_rate) |
+ 	      FIELD_PREP(MTK_PPE_BIND_RATE_PREBIND, 1);
+ 	ppe_w32(ppe, MTK_PPE_BIND_RATE, val);
+ 
+@@ -1586,6 +1589,16 @@ void mtk_ppe_start(struct mtk_ppe *ppe)
+ 	}
+ }
+ 
++void mtk_ppe_set_bind_rate(struct mtk_ppe *ppe, u16 rate)
++{
++	u32 val;
++
++	ppe->bind_rate = rate;
++	val = FIELD_PREP(MTK_PPE_BIND_RATE_BIND, rate) |
++	      FIELD_PREP(MTK_PPE_BIND_RATE_PREBIND, 1);
++	ppe_w32(ppe, MTK_PPE_BIND_RATE, val);
++}
++
+ int mtk_ppe_stop(struct mtk_ppe *ppe)
+ {
+ 	u32 val;
+--- a/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
++++ b/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
+@@ -690,6 +690,60 @@ mtk_ppe_internal_debugfs_summary_show(st
+ 	return 0;
+ }
+ DEFINE_SHOW_ATTRIBUTE(mtk_ppe_internal_debugfs_summary);
++
++static int
++mtk_ppe_internal_debugfs_bind_rate_show(struct seq_file *m, void *private)
++{
++	struct mtk_eth *eth = m->private;
++	u16 rate = (eth->ppe[0] && eth->ppe[0]->bind_rate) ?
++		   eth->ppe[0]->bind_rate : 30;
++
++	seq_printf(m, "%u\n", rate);
++	return 0;
++}
++
++static int
++mtk_ppe_internal_debugfs_bind_rate_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, mtk_ppe_internal_debugfs_bind_rate_show,
++			   inode->i_private);
++}
++
++static ssize_t
++mtk_ppe_internal_debugfs_bind_rate_write(struct file *file,
++					 const char __user *buffer,
++					 size_t count, loff_t *data)
++{
++	struct seq_file *m = file->private_data;
++	struct mtk_eth *eth = m->private;
++	char buf[16];
++	u16 rate;
++	int i;
++
++	if (!count || count >= sizeof(buf))
++		return -EINVAL;
++	if (copy_from_user(buf, buffer, count))
++		return -EFAULT;
++	buf[count] = '\0';
++
++	if (kstrtou16(strim(buf), 10, &rate) || rate < 1 || rate > 1000)
++		return -EINVAL;
++
++	for (i = 0; i < eth->soc->ppe_num; i++) {
++		if (eth->ppe[i])
++			mtk_ppe_set_bind_rate(eth->ppe[i], rate);
++	}
++
++	return count;
++}
++
++static const struct file_operations mtk_ppe_internal_debugfs_bind_rate_fops = {
++	.open = mtk_ppe_internal_debugfs_bind_rate_open,
++	.read = seq_read,
++	.llseek = seq_lseek,
++	.write = mtk_ppe_internal_debugfs_bind_rate_write,
++	.release = single_release,
++};
+ 
+ int mtk_ppe_internal_debugfs_init(struct mtk_eth *eth)
+ {
+@@ -706,6 +760,8 @@ int mtk_ppe_internal_debugfs_init(struct
+ 			    &mtk_ppe_internal_debugfs_foe_bind_fops);
+ 	debugfs_create_file("summary", S_IRUGO, root, eth,
+ 			    &mtk_ppe_internal_debugfs_summary_fops);
++	debugfs_create_file("bind_rate", 0644, root, eth,
++			    &mtk_ppe_internal_debugfs_bind_rate_fops);
+ 	debugfs_create_file("dscp_toggle", S_IRUGO, root, eth,
+ 			    &mtk_ppe_internal_debugfs_dscp_fops);
+ 	debugfs_create_file("qos_toggle", S_IRUGO, root, eth,
