@@ -1,0 +1,14 @@
+{
+	"luci-app-mtk-stats": {
+		"description": "Grant read-only access to MediaTek hardware offload statistics",
+		"read": {
+			"ubus": {
+				"luci.mtk_stats": [
+					"get_caps",
+					"get_overview",
+					"get_diagnostics"
+				]
+			}
+		}
+	}
+}
