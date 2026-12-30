@@ -8,12 +8,18 @@
 # Usage:
 #   ./scripts/sync-mtk-eth-offload.sh [path-to-mtk-openwrt-feeds]
 #
-# Default path: ../mtk-openwrt-feeds
+# Default path: ../refs/mtk-openwrt-feeds (fallback: ../mtk-openwrt-feeds)
 
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-FEEDS_DIR="${1:-${REPO_ROOT}/../mtk-openwrt-feeds}"
+if [[ -n "${1:-}" ]]; then
+	FEEDS_DIR="$1"
+elif [[ -d "${REPO_ROOT}/../refs/mtk-openwrt-feeds" ]]; then
+	FEEDS_DIR="${REPO_ROOT}/../refs/mtk-openwrt-feeds"
+else
+	FEEDS_DIR="${REPO_ROOT}/../mtk-openwrt-feeds"
+fi
 if [[ ! -d "${FEEDS_DIR}" ]]; then
 	echo "ERROR: Feeds directory not found: ${FEEDS_DIR}" >&2
 	exit 1
