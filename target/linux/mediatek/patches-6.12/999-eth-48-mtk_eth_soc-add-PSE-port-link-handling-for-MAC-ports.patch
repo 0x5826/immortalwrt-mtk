@@ -1,3 +1,17 @@
+---
+[v2] net: ethernet: mtk_eth_soc: add PSE port link handling for MAC ports
+
+This patch prevents the PSE from forwarding traffic to MAC ports that
+are being stopped. As a result, it allows the XGMAC to drain any
+remaining packets from its FIFO and PSE_OQ before disabling XGMAC.
+---
+v2: Swap the call order of mtk_pse_gdm_enable() and mtk_poll_mac123_idle()
+    to prevent additional packets from being enqueued to PSE_OQ, ensuring
+    that the XGMAC can drop all remaining packets in PSE_OQ before it is
+    disabled.
+v1: Add PSE port link handling for MAC ports.
+---
+
 From 9453a58b1495ae7133181615dfad1a4f9581925a Mon Sep 17 00:00:00 2001
 From: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
 Date: Fri, 8 May 2026 11:20:00 +0800
@@ -62,8 +76,8 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  					   phylink_config);
  	struct mtk_eth *eth = mac->hw;
  
-+	mtk_poll_mac123_idle(mac);
 +	mtk_pse_gdm_enable(mac->hw, mac->id, false);
++	mtk_poll_mac123_idle(mac);
 +
  	if (!mtk_interface_mode_is_xgmii(interface)) {
  		mtk_m32(mac->hw, MAC_MCR_TX_EN | MAC_MCR_RX_EN | MAC_MCR_FORCE_LINK, 0, MTK_MAC_MCR(mac->id));
