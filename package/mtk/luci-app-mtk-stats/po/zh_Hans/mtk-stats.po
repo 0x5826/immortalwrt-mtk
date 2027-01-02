@@ -257,3 +257,36 @@ msgstr "PPE 入表速率门槛"
 
 msgid "Minimum packet rate per flow required to enter PPE hardware offload (1 to 1000 pps). Lowering to 10-15 helps dual-core MT7981 offload medium-rate concurrent flows sooner; quad-core MT7986/MT7988 can keep 15-30."
 msgstr "单条流进入 PPE 硬件加速所需的最低包速率（1–1000 pps）。双核 MT7981 建议设为 10–15 以加速中速并发流卸载，四核 MT7986/MT7988 保持 15–30 即可。"
+
+msgid "Interface Error Statistics"
+msgstr "接口累计错误统计"
+
+msgid "Interface"
+msgstr "接口"
+
+msgid "RX Errors"
+msgstr "接收错误"
+
+msgid "TX Errors"
+msgstr "发送错误"
+
+msgid "Dropped"
+msgstr "丢包"
+
+msgid "Error Rate"
+msgstr "错误率"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Normal"
+msgstr "正常"
+
+msgid "Occasional"
+msgstr "偶发"
+
+msgid "Warning"
+msgstr "异常"
+
+msgid "No physical network interfaces found."
+msgstr "未检测到物理网络接口。"

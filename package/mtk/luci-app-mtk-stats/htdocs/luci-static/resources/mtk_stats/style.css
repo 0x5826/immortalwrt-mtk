@@ -292,8 +292,16 @@
 	font-size: 13px;
 }
 
+.mtk-delta-warn {
+	margin-left: 5px;
+	font-size: 11px;
+	font-weight: 600;
+	color: #b45309;
+}
+
 @media (prefers-color-scheme: dark) {
 	.mtk-badge-ok { color: #4ade80; }
 	.mtk-badge-info { color: #60a5fa; }
 	.mtk-badge-warn { color: #fbbf24; }
+	.mtk-delta-warn { color: #fbbf24; }
 }

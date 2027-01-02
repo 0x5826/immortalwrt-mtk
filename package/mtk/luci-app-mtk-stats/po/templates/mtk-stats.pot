@@ -255,3 +255,36 @@ msgstr ""
 
 msgid "Minimum packet rate per flow required to enter PPE hardware offload (1 to 1000 pps). Lowering to 10-15 helps dual-core MT7981 offload medium-rate concurrent flows sooner; quad-core MT7986/MT7988 can keep 15-30."
 msgstr ""
+
+msgid "Interface Error Statistics"
+msgstr ""
+
+msgid "Interface"
+msgstr ""
+
+msgid "RX Errors"
+msgstr ""
+
+msgid "TX Errors"
+msgstr ""
+
+msgid "Dropped"
+msgstr ""
+
+msgid "Error Rate"
+msgstr ""
+
+msgid "Status"
+msgstr ""
+
+msgid "Normal"
+msgstr ""
+
+msgid "Occasional"
+msgstr ""
+
+msgid "Warning"
+msgstr ""
+
+msgid "No physical network interfaces found."
+msgstr ""

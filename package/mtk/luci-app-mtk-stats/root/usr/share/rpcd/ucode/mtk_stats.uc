@@ -541,6 +541,113 @@ function collect_wed_diagnostics(wed_list) {
 	return results;
 }
 
+function read_netdev_errors(name) {
+	let base = '/sys/class/net/' + name;
+	let stat = base + '/statistics/';
+	return {
+		ifindex: read_int(base + '/ifindex', 999),
+		name,
+		operstate: read_trim(base + '/operstate') || 'unknown',
+		rx_packets: read_int(stat + 'rx_packets', 0),
+		tx_packets: read_int(stat + 'tx_packets', 0),
+		rx_errors: read_int(stat + 'rx_errors', 0),
+		tx_errors: read_int(stat + 'tx_errors', 0),
+		rx_dropped: read_int(stat + 'rx_dropped', 0),
+		tx_dropped: read_int(stat + 'tx_dropped', 0),
+		rx_crc_errors: read_int(stat + 'rx_crc_errors', 0),
+		rx_fifo_errors: read_int(stat + 'rx_fifo_errors', 0),
+		rx_length_errors: read_int(stat + 'rx_length_errors', 0),
+		rx_frame_errors: read_int(stat + 'rx_frame_errors', 0),
+		tx_aborted_errors: read_int(stat + 'tx_aborted_errors', 0),
+		tx_fifo_errors: read_int(stat + 'tx_fifo_errors', 0),
+		tx_carrier_errors: read_int(stat + 'tx_carrier_errors', 0)
+	};
+}
+
+function collect_interface_errors() {
+	let names = lsdir('/sys/class/net') || [];
+	let gmac_list = [];
+	let gmac_set = {};
+
+	for (let name in names) {
+		let base = '/sys/class/net/' + name;
+		let drv_link = readlink(base + '/device/driver');
+		if (!drv_link || !match(drv_link, /\/mtk_soc_eth$/))
+			continue;
+
+		gmac_set[name] = true;
+		push(gmac_list, read_netdev_errors(name));
+	}
+
+	sort(gmac_list, (a, b) => a.ifindex - b.ifindex);
+
+	let list = [];
+	for (let i = 0; i < length(gmac_list); i++) {
+		let item = gmac_list[i];
+		push(list, {
+			is_dsa: false,
+			parent: null,
+			name: item.name,
+			operstate: item.operstate,
+			rx_packets: item.rx_packets,
+			tx_packets: item.tx_packets,
+			rx_errors: item.rx_errors,
+			tx_errors: item.tx_errors,
+			rx_dropped: item.rx_dropped,
+			tx_dropped: item.tx_dropped,
+			rx_crc_errors: item.rx_crc_errors,
+			rx_fifo_errors: item.rx_fifo_errors,
+			rx_length_errors: item.rx_length_errors,
+			rx_frame_errors: item.rx_frame_errors,
+			tx_aborted_errors: item.tx_aborted_errors,
+			tx_fifo_errors: item.tx_fifo_errors,
+			tx_carrier_errors: item.tx_carrier_errors
+		});
+
+		let dsa_children = [];
+		for (let cname in names) {
+			if (gmac_set[cname])
+				continue;
+			let cbase = '/sys/class/net/' + cname;
+			if (!exists(cbase + '/lower_' + item.name))
+				continue;
+			if (exists(cbase + '/bridge'))
+				continue;
+			let sw_id = read_trim(cbase + '/phys_switch_id');
+			if (!exists(cbase + '/dsa') && (sw_id == null || sw_id == ''))
+				continue;
+			push(dsa_children, read_netdev_errors(cname));
+		}
+
+		sort(dsa_children, (a, b) => a.ifindex - b.ifindex);
+
+		for (let j = 0; j < length(dsa_children); j++) {
+			let ch = dsa_children[j];
+			push(list, {
+				is_dsa: true,
+				parent: item.name,
+				name: ch.name,
+				operstate: ch.operstate,
+				rx_packets: ch.rx_packets,
+				tx_packets: ch.tx_packets,
+				rx_errors: ch.rx_errors,
+				tx_errors: ch.tx_errors,
+				rx_dropped: ch.rx_dropped,
+				tx_dropped: ch.tx_dropped,
+				rx_crc_errors: ch.rx_crc_errors,
+				rx_fifo_errors: ch.rx_fifo_errors,
+				rx_length_errors: ch.rx_length_errors,
+				rx_frame_errors: ch.rx_frame_errors,
+				tx_aborted_errors: ch.tx_aborted_errors,
+				tx_fifo_errors: ch.tx_fifo_errors,
+				tx_carrier_errors: ch.tx_carrier_errors
+			});
+		}
+	}
+
+	return list;
+}
+
 function collect_hw_errors(wed_diag) {
 	let errors = [];
 
@@ -570,47 +677,6 @@ function collect_hw_errors(wed_diag) {
 				metric: 'RX Queue Backlog',
 				value: w.rx_qcnt + ' / ' + w.rx_cnt
 			});
-		}
-	}
-
-	let esw = readfile('/sys/kernel/debug/mtketh/esw_cnt');
-	if (esw) {
-		for (let line in split(esw, '\n')) {
-			let m = match(line, /(GDMA[0-9]+)_(RX_(OER|FER|SER|LER|CER)CNT|TX_(SKIP|COL)CNT)[ \t]*:[ \t]*([0-9]+)/);
-			if (m) {
-				let val = int(m[5]);
-				if (val > 0) {
-					push(errors, {
-						module: 'GDMA',
-						target: m[1],
-						metric: m[2],
-						value: val
-					});
-				}
-			}
-		}
-	}
-
-	for (let mod in [
-		{ name: 'MAC', path: '/sys/kernel/debug/mtketh/mac_cnt' },
-		{ name: 'XFI', path: '/sys/kernel/debug/mtketh/xfi_cnt' }
-	]) {
-		let raw = readfile(mod.path);
-		if (!raw)
-			continue;
-		for (let line in split(raw, '\n')) {
-			let m = match(line, /([A-Za-z0-9_]+(ERR|DROP|CRC|FCS|FAIL|OV|UF)[A-Za-z0-9_]*)[ \t]*[:=][ \t]*([0-9]+)/i);
-			if (m) {
-				let val = int(m[3]);
-				if (val > 0) {
-					push(errors, {
-						module: mod.name,
-						target: mod.name,
-						metric: m[1],
-						value: val
-					});
-				}
-			}
 		}
 	}
 
@@ -720,6 +786,7 @@ const methods = {
 			return {
 				wed,
 				errors: collect_hw_errors(wed),
+				interface_errors: collect_interface_errors(),
 				reset_events
 			};
 		}
